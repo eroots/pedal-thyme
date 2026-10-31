@@ -6,7 +6,7 @@ that runs offline on your own computer.
 This project largely reflects the way I use simulation software. As such I can't promise that it will be able to do everything for everyone, but hopefully it will be useful for someone.
 
 - **Playground:** A subcircuit playground, designed to help you choose the right values for a given task.
-  Filters, shelves, mid scoops, gyrator EQ bands and amp tone stacks, ready to tweak.
+  Filters, shelves, mid scoops, gyrator EQ bands, a tilt EQ and amp tone stacks, ready to tweak.
   Turn the knobs, sweep a pot, add a guitar pickup and an amp input, or ask it to pick standard
   part values that hit a target frequency.
 - **Pedal Builder:** Draw a pedal's schematic (from scratch, from ready-made blocks such as buffers and

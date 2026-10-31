@@ -74,7 +74,8 @@ describe('MNA netlists match the pre-Phase-1 transfer functions', () => {
     'ts-fmv': [{ treble: 5, mid: 5, bass: 5 }, { treble: 0, mid: 10, bass: 2 }, { treble: 10, mid: 0, bass: 10 }],
     'ts-james': [{ treble: 5, bass: 5 }, { treble: 0, bass: 10 }, { treble: 10, bass: 0 }],
   };
-  for (const t of TOPOS) {
+  // Topologies added since (e.g. the tilt EQ) have their own checks below.
+  for (const t of TOPOS.filter(x => x.id !== 'tilt')) {
     it(t.id, () => {
       const legacy = LEGACY_H[t.id];
       expect(legacy, `legacy oracle for ${t.id}`).toBeDefined();
@@ -209,5 +210,32 @@ describe('design search', () => {
     const t = topo('mfb-bp');
     expect(() => searchDesigns({ t, targets: { f0: 800, Q: 1, gain: 12 }, anchor: 10e-9, opts: {}, values: {}, rSeries: 'E24', cSeries: 'E12' }))
       .toThrow(/below 2Q²/);
+  });
+});
+
+describe('tilt EQ', () => {
+  const t = topoById('tilt')!, v = Object.fromEntries(t.parts.map(p => [p.key, p.def]));
+  const at = (tilt: number, f: number) => levelAt(t, v, { opamp: 'ideal', tilt }, f);
+  it('is flat at the centre and tips symmetrically, about ±6 dB, around a pivot near 700 Hz', () => {
+    for (const f of [20, 200, 700, 2000, 20000]) expect(at(5, f)).toBeCloseTo(0, 6);
+    for (const f of [20, 200, 2000, 20000]) expect(at(10, f)).toBeCloseTo(-at(0, f), 6); // bright mirrors dark
+    expect(at(10, 20)).toBeCloseTo(-6, 0);
+    expect(at(10, 20000)).toBeCloseTo(6, 0);
+    const pivot = t.analyze(v, { opamp: 'ideal', tilt: 10 }, t).find(m => m.key === 'pivot')!.value!;
+    expect(pivot).toBeGreaterThan(600);
+    expect(pivot).toBeLessThan(850);
+  });
+  it('matches its closed form (ideal op-amp: the wiper sits at virtual ground)', () => {
+    for (const tilt of [0, 3, 5, 8, 10]) for (const f of [50, 700, 8000]) {
+      const sf = s(f), z = (r: number, c: number) => cx(r).add(ONE.div(sf.mul(c)));
+      const Ra = cx(Math.max(1, v.VR * tilt / 10)), Rb = cx(Math.max(1, v.VR * (1 - tilt / 10)));
+      const Z1 = z(v.R3, v.C1), Z2 = z(v.R4, v.C2), R1 = cx(v.R1), R2 = cx(v.R2);
+      // A = (in/R1 + out/Z2)/YA, B = (out/R2 + in/Z1)/YB, and A/Ra + B/Rb = 0 (no current into the − input).
+      const YA = ONE.div(R1).add(ONE.div(Ra)).add(ONE.div(Z2)), YB = ONE.div(R2).add(ONE.div(Rb)).add(ONE.div(Z1));
+      const kA = ONE.div(Ra.mul(YA)), kB = ONE.div(Rb.mul(YB));
+      const h = kA.div(R1).add(kB.div(Z1)).div(kA.div(Z2).add(kB.div(R2))).mul(-1);
+      const got = t.H(v, sf, { opamp: 'ideal', tilt });
+      expect(got.sub(h).abs() / h.abs()).toBeLessThan(1e-3);
+    }
   });
 });

@@ -37,7 +37,7 @@ Anywhere a value is typed, engineering notation works: `4.7k`, `4k7`, `22n`, `2n
 A catalogue of the building blocks of pedal and amp tone circuits:
 - RC filters and band-passes;
 - Treble and bass shelves, including the Tube Screamer's gain shelf;
-- Mid scoops (Big Muff-style blend, bridged-T) and gyrator EQ bands;
+- Mid scoops (Big Muff-style blend, bridged-T), gyrator EQ bands and a one-knob tilt EQ;
 - Tone stacks (FMV and James);
 - Sallen-Key and multiple-feedback active filters.
 

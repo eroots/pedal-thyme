@@ -2,7 +2,7 @@
 // source of truth for the circuit), measurements and design-from-targets solver. The netlist is
 // extracted from the schematic and H(s) comes from the shared MNA engine.
 import { snap, snapUp } from '../core/eseries';
-import { bell, edges } from '../core/measure';
+import { bell, edges, levelAt } from '../core/measure';
 import type { Opts, Values } from '../core/types';
 import { TAU, db, undb } from '../core/units';
 import { compiledFactory } from '../engine/mna';
@@ -325,6 +325,43 @@ const DEFS: TopologyDef[] = [
       }
       return build();
     },
+  },
+  {
+    id: 'tilt', group: 'Tilt EQ', name: 'Op-amp tilt EQ',
+    blurb: 'One knob tips the whole response around a pivot frequency: brighter (treble up, bass down) one way, darker the other, and flat at the centre. An inverting stage with R1 into one end of the pot and R2 back from the output into the other, the wiper to the − input: in the bass that is a gain control. R3·C1 and R4·C2 cross-couple the other way, so in the treble the pot works in reverse. VR/R1 sets the range, R3 and R4 balance the treble side against it, and the caps set the pivot. Its input impedance is only a few kΩ, so drive it from a buffer.',
+    parts: [P('R1', 'R', 10e3), P('R2', 'R', 10e3), P('VR', 'R', 10e3, { pot: 'B' }), P('R3', 'R', 3.3e3), P('R4', 'R', 3.3e3), P('C1', 'C', 33e-9), P('C2', 'C', 33e-9)],
+    options: [OPAMP_OPT, { key: 'tilt', label: 'Tilt (dark ← → bright)', type: 'range', min: 0, max: 10, step: 0.1, def: 5, fmt: x => (+x === 5 ? 'flat' : (+x).toFixed(1)), pot: 'VR' }],
+    presets: [
+      { name: '±6 dB, pivot ≈ 700 Hz', values: { R1: 10e3, R2: 10e3, VR: 10e3, R3: 3.3e3, R4: 3.3e3, C1: 33e-9, C2: 33e-9 } },
+      { name: '±6 dB, pivot ≈ 1.6 kHz', values: { R1: 10e3, R2: 10e3, VR: 10e3, R3: 3.3e3, R4: 3.3e3, C1: 15e-9, C2: 15e-9 } },
+    ],
+    schematic: (v, o) => sch()
+      // Bass path: R1 → pot (wiper to the − input) → R2 from the output.
+      .IN(0, 60).wire([0, 60], [20, 60]).R('R1', 50, 60, 0, v.R1).wire([80, 60], [160, 60]).wire([160, 60], [180, 60])
+      .POT('VR', 210, 60, 0, v.VR, num(o, 'tilt') / 10, 'B').R('R2', 270, 60, 0, v.R2).wire([300, 60], [360, 60])
+      .wire([210, 30], [210, -20], [260, -20]).OA('U1', 300, -40, opamp(o), { mirror: true })
+      .wire([260, -60], [240, -60]).GND(240, -60)
+      .wire([340, -40], [360, -40]).wire([360, -40], [400, -40]).OUT(400, -40).wire([360, -40], [360, 60]).wire([360, 60], [360, 180])
+      // Treble paths, crossed: input → R3·C1 → the output end of the pot; output → R4·C2 → the input end.
+      .wire([20, 60], [20, 120]).R('R3', 50, 120, 0, v.R3, { label: 'b' }).C('C1', 110, 120, 0, v.C1, { label: 'b' }).wire([140, 120], [240, 120], [240, 60])
+      .R('R4', 330, 180, 0, v.R4, { label: 'b' }).C('C2', 270, 180, 0, v.C2, { label: 'b' }).wire([240, 180], [160, 180], [160, 60])
+      .build(),
+    analyze: (v, o, t) => {
+      const at = (f: number, tilt = num(o, 'tilt')) => levelAt(t, v, { ...o, tilt }, f);
+      // Pivot: where the fully bright response crosses its own mid-point between the bass and treble ends.
+      const lo = at(20, 10), hi = at(20000, 10), mid = (lo + hi) / 2;
+      let a = Math.log(20), b = Math.log(20000);
+      for (let k = 0; k < 50; k++) { const c = (a + b) / 2; if (at(Math.exp(c), 10) < mid) a = c; else b = c; }
+      return [
+        M('l100', 'Level @ 100 Hz', at(100), 'dB'),
+        M('l1k', 'Level @ 1 kHz', at(1000), 'dB'),
+        M('l5k', 'Level @ 5 kHz', at(5000), 'dB'),
+        M('tilt', 'Tilt now (5 kHz − 100 Hz)', at(5000) - at(100), 'dB'),
+        M('range', 'Range at full bright (20 kHz − 20 Hz)', hi - lo, 'dB'),
+        M('pivot', 'Pivot frequency', Math.exp((a + b) / 2), 'Hz'),
+      ];
+    },
+    targets: [],
   },
   {
     id: 'ts-fmv', group: 'Tone stacks', name: 'FMV (Fender / Marshall / Vox)',

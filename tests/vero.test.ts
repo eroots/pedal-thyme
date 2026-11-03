@@ -89,3 +89,22 @@ describe('veroboard layouts', () => {
     expect(bad.problems.join(' ')).toMatch(/share a hole/);
   }, 30000);
 });
+
+describe('polarised capacitors', () => {
+  it('stand up with + where drawn, and warn when the DC voltages say they are in backwards', async () => {
+    const { dcOp } = await import('../src/engine/dc');
+    const { extract } = await import('../src/schematic/extract');
+    const doc = TEMPLATES.find(t => t.id === 'rat')!.build(), ex = extract(doc), op = dcOp(ex.netlist);
+    const caps = doc.parts.filter(p => p.kind === 'C').map(p => ({ p, d: op.v(ex.pinNet.get(`${p.id}:1`)!) - op.v(ex.pinNet.get(`${p.id}:2`)!) }));
+    const fwd = caps.find(c => c.d > 0.1)!, back = caps.find(c => c.d < -0.1)!;
+    fwd.p.props = { ...fwd.p.props, polar: true };
+    let s = boardSpec(doc);
+    const it1 = s.items.find(it => it.id === fwd.p.id)!;
+    expect(it1.shape).toBe('standing');
+    expect(it1.pins[0]).toMatchObject({ net: ex.pinNet.get(`${fwd.p.id}:1`), label: '+' });
+    expect(s.warnings.join(' ')).not.toMatch(new RegExp(`${fwd.p.ref} is drawn`));
+    back.p.props = { ...back.p.props, polar: true };
+    s = boardSpec(doc);
+    expect(s.warnings.join(' ')).toMatch(new RegExp(`${back.p.ref} is drawn with its \\+ side at the lower DC voltage`));
+  });
+});

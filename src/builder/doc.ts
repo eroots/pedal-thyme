@@ -1,8 +1,8 @@
 // Pure document operations for the Pedal Builder. Every function returns a new Schematic (or
 // derived data) and never mutates its input, so undo/redo can keep snapshots.
-import { pinsOf } from '../schematic/extract';
+import { extract, pinsOf } from '../schematic/extract';
 import { key, onSegment, samePt, type Pt } from '../schematic/geometry';
-import { boxOf } from '../schematic/library';
+import { boxOf, opAmpView } from '../schematic/library';
 import type { PartKind, PartProps, Rot, SchNote, SchPart, SchWire, Schematic } from '../schematic/types';
 import { routeOrtho } from './route';
 
@@ -424,6 +424,130 @@ export function rotateSelection(doc: Schematic, partIds: Set<string>, wireIds: S
  */
 export function reshapePart(doc: Schematic, id: string, patch: Partial<SchPart>, rename: Record<string, string>): Schematic {
   return transformSelection(doc, new Set([id]), new Set(), p => ({ ...p, ...patch, props: patch.props ? { ...p.props, ...patch.props } : p.props }), q => q, true, rename);
+}
+
+/**
+ * A part changing shape with renamed pins (an op-amp between its triangle and its 8-pin package), keeping
+ * exactly the wiring it had: pins that carry over stay on their nets, pins that appear touch nothing,
+ * and wires left on pins that go away are taken off. The usual stretch of the wires is tried first; if
+ * that would join or split a net (wires re-aimed across each other, a new pin landing on a wire), the
+ * part's wires are re-routed from scratch, the part nudged nearby if need be. Returns null if no way
+ * keeps the wiring.
+ */
+export function switchPartView(doc: Schematic, id: string, patch: Partial<SchPart>, rename: Record<string, string>): Schematic | null {
+  const before = wiring(doc, id, k => rename[k] ?? null);
+  const ok = (d: Schematic) => sameWiring(before, wiring(d, id, k => k), d, id);
+  const apply = (p: SchPart): SchPart => ({ ...p, ...patch, props: patch.props ? { ...p.props, ...patch.props } : p.props });
+  // Wires left dangling where the part's pins were (pins that went away, or wires that didn't follow) are
+  // taken off: they touch nothing, so the wiring is the same without them.
+  const oldPins = pinsOf(doc.parts.find(p => p.id === id)!).map(r => r.at);
+  const stretched = trimDangling(reshapePart(doc, id, patch, rename), doc, oldPins);
+  if (ok(stretched)) return stretched;
+
+  // Re-route: take the part's wires off (back to where each joins the rest of its net), then wire each
+  // pin that carries over to those points again.
+  const p0 = doc.parts.find(p => p.id === id)!;
+  const split = splitAtTaps(doc).doc, old = pinsOf(p0);
+  const ends = new Map<string, Pt[]>(); // new pin name → points to wire it to
+  const pairs: [string, string][] = []; // pins wired straight to each other (e.g. a follower's output to −)
+  const stubIds = new Set<string>();
+  for (const r of old) {
+    const to = rename[r.pin], pts: Pt[] = [];
+    for (const w of split.wires) {
+      const a = w.pts[0], b = w.pts[w.pts.length - 1];
+      const far = samePt(a, r.at) ? b : samePt(b, r.at) ? a : null;
+      if (!far) continue;
+      stubIds.add(w.id);
+      const mate = old.find(s => s !== r && samePt(s.at, far));
+      if (!mate) { if (!pts.some(q => samePt(q, far))) pts.push(far); }
+      else if (to !== undefined && rename[mate.pin] !== undefined && r.pin < mate.pin && !pairs.some(([x, y]) => x === to && y === rename[mate.pin])) pairs.push([to, rename[mate.pin]]);
+    }
+    // A pin touching another part's pin directly (no wire) is wired from that point.
+    if (doc.parts.some(q => q.id !== id && pinsOf(q).some(s => samePt(s.at, r.at)))) pts.push(r.at);
+    if (to !== undefined) ends.set(to, [...(ends.get(to) ?? []), ...pts]);
+  }
+  const bare: Schematic = dropLoneMarkers({ ...split, parts: split.parts.filter(p => p.id !== id), wires: split.wires.filter(w => !stubIds.has(w.id)) }, doc);
+  // A triangle may also be flipped (+ above or below −), whichever wires up.
+  const shapes = [apply(p0), ...(p0.kind === 'OA' && opAmpView(apply(p0)) === 'triangle' ? [{ ...apply(p0), mirror: !apply(p0).mirror || undefined }] : [])];
+  const offsets: Pt[] = [[0, 0]];
+  for (let r = 1; r <= 6; r++) for (const [dx, dy] of [[0, -r], [0, r], [-r, 0], [r, 0], [-r, -r], [r, -r], [-r, r], [r, r]]) offsets.push([dx * GRID, dy * GRID]);
+  for (const [dx, dy] of offsets) {
+    for (const shape of shapes) {
+      const part = { ...shape, x: p0.x + dx, y: p0.y + dy };
+      let d: Schematic = { ...bare, parts: [...bare.parts, part] };
+      let routed = true;
+      for (const r of pinsOf(part)) {
+        for (const q of ends.get(r.pin) ?? []) {
+          if (samePt(q, r.at)) continue;
+          const path = routeOrtho(q, r.at, d.parts, d.wires);
+          if (!path) { routed = false; break; }
+          d = addWire(d, path);
+        }
+        if (!routed) break;
+      }
+      for (const [a, b] of routed ? pairs : []) {
+        const pa = pinsOf(part).find(r => r.pin === a)!.at, pb = pinsOf(part).find(r => r.pin === b)!.at;
+        const path = routeOrtho(pa, pb, d.parts, d.wires);
+        if (!path) { routed = false; break; }
+        d = addWire(d, path);
+      }
+      if (routed && ok(d)) return trimDangling(d, doc, oldPins);
+    }
+  }
+  return null;
+}
+
+/** Which pins share a net: each pin's net, for every part's pins except markers (renamed for part `id`). */
+function wiring(doc: Schematic, id: string, name: (pin: string) => string | null): Map<string, string> {
+  const ex = extract(doc), out = new Map<string, string>();
+  for (const p of doc.parts) {
+    if (FOLLOWERS.has(p.kind)) continue;
+    for (const r of pinsOf(p)) {
+      const n = p.id === id ? name(r.pin) : r.pin;
+      if (n !== null) out.set(`${p.id}:${n}`, ex.pinNet.get(`${p.id}:${r.pin}`) ?? `?${p.id}:${r.pin}`);
+    }
+  }
+  return out;
+}
+
+/** Same nets for every pin that existed before, and new pins (of part `id`) connected to nothing. */
+function sameWiring(before: Map<string, string>, after: Map<string, string>, doc: Schematic, id: string): boolean {
+  const canon = (m: Map<string, string>, keys: string[]) => {
+    const first = new Map<string, string>();
+    return keys.map(k => { const n = m.get(k)!; if (!first.has(n)) first.set(n, k); return first.get(n); }).join('|');
+  };
+  const keys = [...before.keys()];
+  if (keys.some(k => !after.has(k)) || canon(before, keys) !== canon(after, keys)) return false;
+  // New pins: alone on their nets.
+  const ex = extract(doc), count = new Map<string, number>();
+  for (const n of ex.pinNet.values()) count.set(n, (count.get(n) ?? 0) + 1);
+  const ownNets = new Set(keys.map(k => after.get(k)));
+  for (const [k, n] of after) if (!before.has(k) && k.startsWith(`${id}:`) && (ownNets.has(n) || (count.get(n) ?? 0) > 1)) return false;
+  return true;
+}
+
+/**
+ * Wire pieces with an end at one of `at` that touches nothing (no pin, no other wire) are removed, and
+ * any marker that was only on them.
+ */
+function trimDangling(d: Schematic, before: Schematic, at: Pt[]): Schematic {
+  let split = splitAtTaps(d).doc;
+  const touched = (pt: Pt, self: string) => split.parts.some(p => pinsOf(p).some(r => samePt(r.at, pt)))
+    || split.wires.some(w => w.id !== self && w.pts.some((q, i) => samePt(q, pt) || (i > 0 && onSegment(pt, w.pts[i - 1], q))));
+  for (let changed = true; changed;) {
+    changed = false;
+    const dead = split.wires.find(w => [w.pts[0], w.pts[w.pts.length - 1]].some(e => at.some(g => samePt(g, e)) && !touched(e, w.id)));
+    if (dead) { split = { ...split, wires: split.wires.filter(w => w !== dead) }; changed = true; }
+  }
+  return dropLoneMarkers(split, before);
+}
+
+/** Ground, supply and label symbols that touched a wire in `before` but touch nothing now. */
+function dropLoneMarkers(d: Schematic, before: Schematic): Schematic {
+  const touching = (doc: Schematic, at: Pt, self: string) => doc.wires.some(w => w.pts.some((p, i) => samePt(p, at) || (i > 0 && onSegment(at, w.pts[i - 1], p))))
+    || doc.parts.some(q => q.id !== self && pinsOf(q).some(r => samePt(r.at, at)));
+  const lone = new Set(d.parts.filter(p => FOLLOWERS.has(p.kind) && p.kind !== 'PROBE' && pinsOf(p).every(r => !touching(d, r.at, p.id) && touching(before, r.at, p.id))).map(p => p.id));
+  return lone.size ? { ...d, parts: d.parts.filter(p => !lone.has(p.id)) } : d;
 }
 
 /** Flip parts across their own horizontal axis (e.g. swap an op-amp's + and − inputs). */

@@ -13,7 +13,7 @@ import { onSegment, samePt, type Pt } from '../schematic/geometry';
 import { renderSchematic, renderSchematicBody } from '../schematic/render';
 import type { PartKind, SchNote, SchPart, Schematic } from '../schematic/types';
 import { S } from '../playground/state';
-import { canGang, gangOf, partBox, reshapePart, setGang, updateNote, updatePart } from './doc';
+import { canGang, gangOf, partBox, setGang, switchPartView, updateNote, updatePart } from './doc';
 import { Editor, PART_KEYS, type DragMode, type Mode } from './editor';
 import { initFileBar, type FileBar, type FileHost } from './filebar';
 import { canWriteFolders, idbGet, idbSet } from './folder';
@@ -477,6 +477,7 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
     }
     const modelSelect = (models: Record<string, { label: string; approx?: boolean }>, filter: (m: any) => boolean = () => true) =>
       row('Model', `<select data-field="model">${Object.entries(models).filter(([, m]) => filter(m)).map(([k, m]) => `<option value="${k}" ${p.props?.model === k ? 'selected' : ''}>${esc(m.label)}${m.approx ? ' ≈' : ''}</option>`).join('')}</select>`);
+    if (p.kind === 'C') h += row('Polarised', `<span class="chk"><input type="checkbox" data-field="polar" ${p.props?.polar ? 'checked' : ''}> <span class="hint">electrolytic: + is the pin by the mark</span></span>`);
     if (p.kind === 'D' || p.kind === 'LED') {
       h += modelSelect(DIODE_MODELS);
       const m = diodeModel(p.props?.model ?? '1N4148');
@@ -619,7 +620,9 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
       const from = opAmpView(p), to = opAmpView({ ...p, props: { ...p.props, ...props } });
       // A package is drawn as seen from above (pin 1 top left), so going to it drops a mirror.
       const flip = from === 'triangle' && to !== 'triangle' && p.mirror ? { mirror: undefined } : {};
-      editor.commit(reshapePart(editor.doc, p.id, { props, ...flip }, opAmpPinMap(from, to)));
+      const next = switchPartView(editor.doc, p.id, { props, ...flip }, opAmpPinMap(from, to));
+      if (next) editor.commit(next);
+      else { alert(`${p.ref || 'The op-amp'} can't change to that view here without changing its wiring. Make some room around it (or rewire it by hand) and try again.`); renderProps(); }
       return;
     }
     if (f === 'ref') patch = { ref: el.value.trim() || p.ref };
@@ -641,6 +644,7 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
     else if (f === 'knob') patch = { props: { knob: el.value.trim() || undefined } };
     else if (f === 'sweep') patch = { props: { sweep: el.checked || undefined } };
     else if (f === 'reverse') patch = { props: { reverse: el.checked || undefined } };
+    else if (f === 'polar') patch = { props: { polar: el.checked || undefined } };
     else if (f === 'ib') {
       const s = el.value.trim().replace(/a$/i, '');
       const v = s ? parseEng(s) : undefined, ok = v === undefined || (isFinite(v) && Math.abs(v) < 1e-3);

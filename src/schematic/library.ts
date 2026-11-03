@@ -192,7 +192,11 @@ export const PARTS: Record<PartKind, PartSpec> = {
   },
   C: {
     label: 'Capacitor', pins: TWO, box: [-30, -11, 30, 11], unit: 'F',
-    draw: () => line(-30, 0, -3.5, 0) + line(3.5, 0, 30, 0) + line(-3.5, -11, -3.5, 11, 'plate') + line(3.5, -11, 3.5, 11, 'plate'),
+    // Polarised: the − plate curved, and + by pin 1.
+    draw: p => (p.props?.polar
+      ? line(-30, 0, -3.5, 0) + line(-3.5, -11, -3.5, 11, 'plate') + '<path class="plate" fill="none" d="M 7.5 -11 Q 2 0 7.5 11"/>' + line(4.4, 0, 30, 0)
+        + line(-20, -6, -14, -6) + line(-17, -9, -17, -3)
+      : line(-30, 0, -3.5, 0) + line(3.5, 0, 30, 0) + line(-3.5, -11, -3.5, 11, 'plate') + line(3.5, -11, 3.5, 11, 'plate')),
     valueText: p => (p.value === 0 ? 'omit' : fmtEng(p.value, 'F')),
     elements: (p, n) => [{ type: 'C', name: p.ref || p.id, a: n('1'), b: n('2'), value: two(p) }],
   },

@@ -26,6 +26,8 @@ export interface PartProps {
   /** Net name for LABEL and SUPPLY parts (e.g. "VREF", "9V"). */
   name?: string;
   /** Pots: lugs 1 and 3 swapped (variable resistor: lugs 2+3), so turning up moves the other way. */
+  /** Capacitor: polarised (electrolytic); pin 1 is +. */
+  polar?: boolean;
   reverse?: boolean;
   /** Builder: offer this part (value, and rotation for pots) in the Sweep menu. */
   sweep?: boolean;

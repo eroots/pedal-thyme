@@ -626,7 +626,7 @@ export function importAsc(text: string, asyTexts: Record<string, string> = {}, n
           note(`${ref}: couldn't read the value "${v}"; set to a default — please check.`);
           return { value: dflt };
         }
-        return { value: x };
+        return { value: x, ...(kind === 'C' && /polcap$/i.test(symbolBase(c.s.name)) ? { props: { polar: true } } : {}) };
       }
       case 'POT': {
         const all = [a.Value, a.Value2, a.SpiceLine, a.SpiceLine2].filter(Boolean).join(' ');

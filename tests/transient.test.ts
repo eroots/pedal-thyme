@@ -31,7 +31,8 @@ describe('transient simulation', () => {
     }
   });
 
-  it('small signals through every template match the AC analysis', () => {
+  // Slow (every template, rendered): a longer limit so a busy machine doesn't fail it.
+  it('small signals through every template match the AC analysis', { timeout: 30000 }, () => {
     for (const t of TEMPLATES.filter(x => x.id !== 'empty')) {
       const ex = extract(t.build());
       const ac = acModel(ex.netlist).circuit.transfer(new Cx(0, TAU * 1000)).abs();

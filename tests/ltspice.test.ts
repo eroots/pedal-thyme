@@ -231,6 +231,16 @@ describe('LTspice pots (no pot in LTspice: resistors driven by a position parame
     expect(q.props?.taper).toBe('W');
     expect(q.props?.turn).toBeCloseTo(0.3, 4);
   });
+  it('a polarised capacitor goes out as polcap and comes back polarised', () => {
+    const doc = TEMPLATES.find(t => t.id === 'rat')!.build();
+    const c = doc.parts.find(p => p.kind === 'C')!;
+    c.props = { ...c.props, polar: true };
+    const asc = exportAsc(doc);
+    expect(asc).toMatch(/SYMBOL polcap /);
+    const back = importAsc(asc).schematic.parts.find(p => p.ref === c.ref)!;
+    expect(back.props?.polar).toBe(true);
+    expect(importAsc(exportAsc(TEMPLATES.find(t => t.id === 'rat')!.build())).schematic.parts.filter(p => p.kind === 'C').every(p => !p.props?.polar)).toBe(true);
+  });
   it('exports a .param per knob, the taper as a formula and a commented .step', () => {
     const asc = exportAsc(TEMPLATES.find(t => t.id === 'ts')!.build());
     expect(asc).toMatch(/\.param VR1_pos=0\.5 VR2_pos=0\.5 VR3_pos=0\.7/);

@@ -110,6 +110,9 @@ Drag the bar under the canvas to make the schematic taller or shorter.
 Click a part to edit it in the **Properties** panel on the right. Double-click focuses its value.
 
 - **Resistors, capacitors, inductors:** Value, with ‹ › stepping through the E-series.
+  Tick **Polarised** for an electrolytic: the symbol gets a curved − plate and a + by pin 1, it
+  exports to LTspice as `polcap` (and imports back), and the veroboard layout stands it up with +
+  where you drew it (warning you if the DC voltages say it's in backwards).
 - **Potentiometers and variable resistors:**
   - Total value, taper (A log, B linear, C reverse log, W S-curve: steep at both ends and flat around the middle), rotation and a Reverse option;
   - Each one gets a knob in the **Front panel**;
@@ -144,6 +147,9 @@ Click a part to edit it in the **Properties** panel on the right. Double-click f
       connected to one of them, it's left out.
     - Single op-amps (LM741, LM308) show their offset-null or compensation pins, which can be left
       unconnected.
+    - Switching between the triangle and the package keeps the wiring: the inputs and output stay
+      connected (re-routed if need be), new pins start unconnected, and wires on pins that go away
+      are removed. If there's no room to do that, the app says so and leaves the op-amp as it was.
     - Wires stay on the matching pins when you switch views. When you change the model of a
       package, each wire keeps its pin number, as when you put a different chip in the same socket.
   - **LM386:** The small power amp, always shown as its 8-pin package.

@@ -119,10 +119,14 @@ export function boardSpec(doc: Schematic, ex: Extraction = extract(doc)): BoardS
         break;
       }
       case 'C': {
-        const big = (p.value ?? 0) >= STANDING_C;
+        const big = (p.value ?? 0) >= STANDING_C || !!p.props?.polar;
         const pins = [{ net: net(p, '1') }, { net: net(p, '2') }];
         let polarized = false;
-        if (big && op) {
+        if (p.props?.polar) {
+          // Drawn polarised: + is pin 1, as drawn (a warning if the DC voltages say it's in backwards).
+          polarized = true; (pins[0] as SpecPin).label = '+';
+          if (op && op.v(pins[1].net) - op.v(pins[0].net) > 0.05) warnings.push(`${ref} is drawn with its + side at the lower DC voltage: turn it round in the schematic.`);
+        } else if (big && op) {
           const d = op.v(pins[0].net) - op.v(pins[1].net);
           if (Math.abs(d) > 0.05) { polarized = true; if (d < 0) pins.reverse(); (pins[0] as SpecPin).label = '+'; }
         }

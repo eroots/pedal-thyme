@@ -225,7 +225,7 @@ export function exportAsc(doc: Schematic, opt: AscExportOptions = {}): string {
         break;
       }
       default: {
-        const sym = SYMS[p.kind];
+        const sym = p.kind === 'C' && p.props?.polar ? { ...SYMS.C!, name: 'polcap' } : SYMS[p.kind];
         if (!sym) break;
         const targets = Object.fromEntries(Object.keys(sym.pins).map(pin => [pin, tgt(p, pin)]));
         const attrs: [string, string][] = [];

@@ -89,7 +89,7 @@ const COMPONENT_KINDS = new Set(['R', 'C', 'L', 'POT', 'RHEO', 'D', 'LED', 'NPN'
 function describe(p: SchPart): { part: string; value: string; notes: string } {
   switch (p.kind) {
     case 'R': return { part: 'Resistor', value: fmtEng(p.value, 'Ω'), notes: '' };
-    case 'C': return { part: 'Capacitor', value: fmtEng(p.value, 'F'), notes: (p.value ?? 0) >= 1e-6 ? 'electrolytic or film; check polarity/voltage' : '' };
+    case 'C': return { part: p.props?.polar ? 'Capacitor, electrolytic' : 'Capacitor', value: fmtEng(p.value, 'F'), notes: p.props?.polar ? 'polarised; check voltage rating' : (p.value ?? 0) >= 1e-6 ? 'electrolytic or film; check polarity/voltage' : '' };
     case 'L': return { part: 'Inductor', value: fmtEng(p.value, 'H'), notes: '' };
     case 'POT': return { part: 'Potentiometer', value: fmtEng(p.value, 'Ω'), notes: `taper ${p.props?.taper ?? 'B'}` };
     case 'RHEO': return { part: 'Potentiometer (as variable resistor)', value: fmtEng(p.value, 'Ω'), notes: `taper ${p.props?.taper ?? 'B'}` };

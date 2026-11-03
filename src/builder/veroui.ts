@@ -1,10 +1,13 @@
-// The Builder's Veroboard section: generate a stripboard layout for the schematic (several seeds in
-// parallel workers, the best verified one kept), show it, list the cuts, links and pinouts, and download it.
+// The Builder's Veroboard section: generate stripboard layouts for the schematic (several seeds in
+// parallel workers, each keeping a different measure of size small), offer the best three verified ones to
+// choose from, show the chosen one with its cuts and links beside it, list the cuts, links and pinouts, and
+// download it.
 import { download } from '../ui/download';
 import type { Extraction } from '../schematic/extract';
 import type { Schematic } from '../schematic/types';
-import type { GenerateResult } from '../vero/generate';
-import { cutList, veroSvg } from '../vero/render';
+import { chooseLayouts, layoutKey, type Choice } from '../vero/choose';
+import { PROFILES, type GenerateResult, type Profile } from '../vero/generate';
+import { cutList, veroSheet, veroSvg } from '../vero/render';
 import { boardSpec, standUpright, type BoardSpec } from '../vero/spec';
 import type { VeroMessage, VeroRequest } from '../vero/vero.worker';
 import VeroWorker from '../vero/vero.worker?worker&inline';
@@ -15,11 +18,13 @@ export interface VeroPanel { invalidate(): void; reset(): void }
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-/** Seeds tried at once, and rounds of them before giving up on a verified layout. */
-const LANES = Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)), ROUNDS = 3;
+/** Seeds tried at once, and rounds of them at most (fewer once there are enough verified layouts). */
+const LANES = Math.max(2, Math.min(PROFILES.length * 2, (navigator.hardwareConcurrency || 4) - 1)), ROUNDS = 3;
+/** Layouts offered to choose from. */
+const CHOICES = 3;
 
 export function initVeroPanel(ctx: () => VeroContext): VeroPanel {
-  let res: { spec: BoardSpec; r: GenerateResult; name: string } | null = null, stale = false, seed = 1, busy = false;
+  let res: { spec: BoardSpec; choices: Choice[]; pick: number; name: string } | null = null, stale = false, seed = 1, busy = false;
   const workers = new Set<Worker>();
   const msg = (h: string) => { $('#vMsg').innerHTML = h; };
 
@@ -32,8 +37,8 @@ export function initVeroPanel(ctx: () => VeroContext): VeroPanel {
     $<HTMLButtonElement>('#vAgain').disabled = false;
   }
 
-  /** One layout per seed, in parallel; resolves with each result (or null if a worker failed). */
-  function round(spec: BoardSpec, seeds: number[], effort: number, onProgress: (f: number) => void): Promise<(GenerateResult | null)[]> {
+  /** One layout per seed (with its profile), in parallel; resolves with each result (or null if a worker failed). */
+  function round(spec: BoardSpec, seeds: number[], profiles: Profile[], effort: number, onProgress: (f: number) => void): Promise<(GenerateResult | null)[]> {
     const frac = seeds.map(() => 0);
     return Promise.all(seeds.map((s, k) => new Promise<GenerateResult | null>(resolve => {
       const w = new VeroWorker();
@@ -44,14 +49,17 @@ export function initVeroPanel(ctx: () => VeroContext): VeroPanel {
         w.terminate(); workers.delete(w);
         resolve(m.type === 'done' ? m.result : null);
       };
-      w.postMessage({ spec, seed: s, effort } satisfies VeroRequest);
+      w.postMessage({ spec, seed: s, effort, profile: profiles[k] } satisfies VeroRequest);
     })));
   }
 
-  async function generate(): Promise<void> {
+  /** `more`: keep the layouts already found (same schematic and options) among the choices. */
+  async function generate(more = false): Promise<void> {
     if (busy) return;
     const c = ctx(), plain = boardSpec(c.doc, c.ex);
-    const spec = $<HTMLInputElement>('#vUpright').checked ? standUpright(plain) : plain, effort = +$<HTMLSelectElement>('#vEffort').value || 1;
+    const spec = $<HTMLInputElement>('#vUpright').checked ? standUpright(plain) : plain;
+    // A thorough search tries more arrangements (more seeds, each searched longer): seeds help more than time.
+    const thorough = $<HTMLSelectElement>('#vEffort').value === '4', effort = thorough ? 2 : 1;
     if (spec.errors.length) { msg(`<span class="warnc">${spec.errors.map(esc).join(' ')}</span>`); return; }
     if (!spec.items.some(it => it.shape !== 'pad')) { msg('There are no parts to put on a board.'); return; }
     busy = true;
@@ -59,31 +67,36 @@ export function initVeroPanel(ctx: () => VeroContext): VeroPanel {
     const prog = $<HTMLProgressElement>('#vProg');
     prog.hidden = false; prog.value = 0;
     const t0 = performance.now();
-    let best: GenerateResult | null = null;
+    const all: GenerateResult[] = more && res && !stale && JSON.stringify(res.spec) === JSON.stringify(spec) ? res.choices.map(ch => ch.r) : [];
+    const had = all.length;
+    const enough = () => new Set(all.slice(had).filter(r => r.check.ok).map(layoutKey)).size >= CHOICES;
     try {
-      for (let k = 0; k < ROUNDS && !(best?.check.ok); k++) {
-        msg(k ? 'No verified layout yet: trying more…' : 'Placing parts and routing links…');
-        const seeds = Array.from({ length: LANES }, () => seed++);
-        const got = await round(spec, seeds, effort, f => { prog.value = (k + f) / ROUNDS; });
+      for (let k = 0, lane = 0; k < ROUNDS && !(k > 0 && !thorough && enough()); k++) {
+        msg(k && !all.some(r => r.check.ok) ? 'No verified layout yet: trying more…' : 'Placing parts and routing links…');
+        const seeds = Array.from({ length: LANES }, () => seed++), profiles = seeds.map(() => PROFILES[lane++ % PROFILES.length]);
+        const got = await round(spec, seeds, profiles, effort, f => { prog.value = (k + f) / ROUNDS; });
         if (!busy) return; // stopped
-        for (const r of got) if (r && (!best || rank(r) < rank(best))) best = r;
+        for (const r of got) if (r) all.push(r);
       }
     } finally {
       stop();
     }
-    if (!best) { msg('<span class="warnc">The layout generator failed.</span>'); return; }
-    res = { spec, r: best, name: c.name }; stale = false;
+    if (!all.length) { msg('<span class="warnc">The layout generator failed.</span>'); return; }
+    res = { spec, choices: chooseLayouts(all, CHOICES), pick: 0, name: c.name }; stale = false;
     draw((performance.now() - t0) / 1000);
   }
-  // Verified first, then the generator's own score (size, links, cuts).
-  const rank = (r: GenerateResult) => (r.check.ok ? 0 : 1e9) + r.cost;
 
   function draw(seconds?: number): void {
     $('#vAgain').hidden = !res;
     $('#vDownloads').hidden = !res;
-    if (!res) { $('#vView').innerHTML = ''; $('#vInfo').innerHTML = ''; return; }
-    const { spec, r } = res, b = r.board, cutsOnly = $<HTMLInputElement>('#vCutsOnly').checked;
-    $('#vView').innerHTML = veroSvg(spec, b, { parts: !cutsOnly }).svg;
+    $('#vChoices').hidden = !res || res.choices.length < 2;
+    if (!res) { $('#vView').innerHTML = ''; $('#vInfo').innerHTML = ''; $('#vChoices').innerHTML = ''; return; }
+    const { spec, choices, pick } = res, r = choices[pick].r, b = r.board, cutsView = $<HTMLInputElement>('#vCutsView').checked;
+    const plural = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`;
+    $('#vChoices').innerHTML = choices.map((ch, k) => `<button data-pick="${k}" aria-pressed="${k === pick}"><b>Layout ${k + 1}: ${ch.r.board.cols} × ${ch.r.board.rows}</b>`
+      + `<small>${plural(ch.r.board.links.length, 'link')}, ${plural(ch.r.board.cuts.length, 'cut')}${ch.tags.length ? ` · ${ch.tags.join(', ')}` : ''}</small></button>`).join('');
+    const figure = (title: string, svg: string) => `<figure><figcaption>${title}</figcaption>${svg}</figure>`;
+    $('#vView').innerHTML = figure('Parts', veroSvg(spec, b).svg) + (cutsView ? figure('Cuts and links', veroSvg(spec, b, { parts: false }).svg) : '');
     const { cuts, links } = cutList(b);
     const mm = (n: number) => Math.round(n * 2.54);
     const check = r.check.ok
@@ -95,7 +108,7 @@ export function initVeroPanel(ctx: () => VeroContext): VeroPanel {
     $('#vInfo').innerHTML = check
       + `<p>${b.cols} × ${b.rows} holes (about ${mm(b.cols)} × ${mm(b.rows)} mm), ${b.cuts.length} cut${b.cuts.length === 1 ? '' : 's'}, ${b.links.length} link${b.links.length === 1 ? '' : 's'}${seconds ? ` · found in ${seconds.toFixed(1)} s` : ''}.`
       + `${b.cols > 23 || b.rows > 23 ? ' <span class="warnc">Bigger than 23 × 23.</span>' : ''}</p>`
-      + `<p class="hint">Seen from the component side, strips left to right; holes are named by row letter and column number. Turned over to cut, the columns run the other way.</p>`
+      + `<p class="hint">Seen from the component side, strips left to right, input on the left; holes are named by row letter and column number. Turned over to cut, the columns run the other way.</p>`
       + `<div class="vero-lists">`
       + `<div><h3>Cuts</h3><p>${cuts.join(', ') || 'None'}</p><h3>Links</h3><p>${links.join(', ') || 'None'}</p></div>`
       + `<div>${pinouts || chips ? `<h3>Pinouts to check</h3><ul>${pinouts}${chips}</ul>` : ''}${list('Off-board wiring', spec.offBoard)}${list('Notes', spec.notes)}${list('Warnings', spec.warnings)}</div>`
@@ -106,30 +119,41 @@ export function initVeroPanel(ctx: () => VeroContext): VeroPanel {
   // The layout options are remembered (where the browser allows it).
   const KEY = 'pedal-filter-lab.vero';
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { upright?: boolean; effort?: string };
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { upright?: boolean; effort?: string; cutsView?: boolean };
     $<HTMLInputElement>('#vUpright').checked = !!saved.upright;
     if (saved.effort) $<HTMLSelectElement>('#vEffort').value = saved.effort;
+    if (saved.cutsView === false) $<HTMLInputElement>('#vCutsView').checked = false;
   } catch { /* storage blocked: defaults */ }
   const remember = () => {
-    try { localStorage.setItem(KEY, JSON.stringify({ upright: $<HTMLInputElement>('#vUpright').checked, effort: $<HTMLSelectElement>('#vEffort').value })); } catch { /* not kept */ }
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ upright: $<HTMLInputElement>('#vUpright').checked, effort: $<HTMLSelectElement>('#vEffort').value, cutsView: $<HTMLInputElement>('#vCutsView').checked }));
+    } catch { /* not kept */ }
   };
   $('#vUpright').addEventListener('change', remember);
   $('#vEffort').addEventListener('change', remember);
+  $('#vCutsView').addEventListener('change', remember);
 
   $('#vGen').addEventListener('click', () => { void generate(); });
-  $('#vAgain').addEventListener('click', () => { void generate(); });
-  $('#vCutsOnly').addEventListener('change', () => draw());
+  $('#vAgain').addEventListener('click', () => { void generate(true); });
+  $('#vCutsView').addEventListener('change', () => draw());
+  $('#vChoices').addEventListener('click', e => {
+    const k = (e.target as HTMLElement).closest<HTMLElement>('[data-pick]')?.dataset.pick;
+    if (res && k !== undefined) { res.pick = +k; draw(); }
+  });
+  // The chosen layout, with the cuts and links view beside it when that's shown.
+  const sheet = () => veroSheet(res!.spec, res!.choices[res!.pick].r.board, { cuts: $<HTMLInputElement>('#vCutsView').checked });
+  const fileName = (ext: string) => `${safeFileName(res!.name)}-veroboard${res!.choices.length > 1 ? `-${res!.pick + 1}` : ''}.${ext}`;
   $('#vSvg').addEventListener('click', () => {
     if (!res) return;
     // True size: 0.1" between holes when printed at 100 %.
-    const d = veroSvg(res.spec, res.r.board, { parts: !$<HTMLInputElement>('#vCutsOnly').checked });
+    const d = sheet();
     const svg = d.svg.replace(`width="${d.width}" height="${d.height}"`, `width="${d.widthMm.toFixed(2)}mm" height="${d.heightMm.toFixed(2)}mm"`);
-    download(`${safeFileName(res.name)}-veroboard.svg`, svg, 'image/svg+xml');
+    download(fileName('svg'), svg, 'image/svg+xml');
   });
   $('#vPng').addEventListener('click', async () => {
     if (!res) return;
-    const d = veroSvg(res.spec, res.r.board, { parts: !$<HTMLInputElement>('#vCutsOnly').checked });
-    download(`${safeFileName(res.name)}-veroboard.png`, await svgToPng(d.svg, d.width * 2, d.height * 2));
+    const d = sheet();
+    download(fileName('png'), await svgToPng(d.svg, d.width * 2, d.height * 2));
   });
 
   return {
@@ -137,3 +161,4 @@ export function initVeroPanel(ctx: () => VeroContext): VeroPanel {
     reset: () => { stop(); res = null; stale = false; draw(); msg('Lays the schematic out on stripboard and checks every connection against it.'); },
   };
 }
+

@@ -566,8 +566,15 @@ dialog.block-dlg .hint { margin: 0 0 12px; font-size: 12.5px; }
 .b-vero .plothead h2 { margin: 0; }
 .b-vero .btnrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .b-vero progress { width: 140px; }
-.vero-view { overflow-x: auto; margin-top: 8px; }
-.vero-view svg { display: block; max-width: 100%; height: auto; border-radius: 6px; }
+.vero-choices { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.vero-choices button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 6px 10px; }
+.vero-choices button[aria-pressed="true"] { outline: 2px solid var(--accent, #3466c2); outline-offset: 1px; }
+.vero-choices b { font-size: 13px; }
+.vero-choices small { opacity: 0.75; }
+.vero-view { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 12px 20px; align-items: start; margin-top: 8px; }
+.vero-view figure { margin: 0; min-width: 0; }
+.vero-view figcaption { font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+.vero-view svg { display: block; width: 100%; height: auto; border-radius: 6px; }
 .vero-info h3 { font-size: 13px; margin: 10px 0 4px; }
 .vero-info ul { margin: 0; padding-left: 18px; }
 .vero-info p { margin: 6px 0; }

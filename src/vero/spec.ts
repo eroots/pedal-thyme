@@ -43,6 +43,10 @@ export interface SpecItem {
   side?: 'left' | 'right';
   /** Pinout to check against the part's datasheet, e.g. "2N7000 (TO-92, flat face toward you): S G D". */
   pinout?: string;
+  /** Capacitors under 1 nF: a ceramic disc (drawn as one). */
+  ceramic?: boolean;
+  /** Where the part is in the signal path, 0 at the input to 1 at the output (absent if unknown). */
+  flow?: number;
 }
 
 export interface BoardSpec {
@@ -83,6 +87,8 @@ const DEFAULT_MODEL: Record<string, string> = { NPN: '2N3904', PNP: '2N3906', NJ
 
 /** Electrolytics (and other big caps) stand up; smaller caps lie like resistors. */
 const STANDING_C = 1e-6;
+/** Smaller caps are ceramic discs; between the two, box film caps. */
+const CERAMIC_C = 1e-9;
 /** The ground net's pad label. */
 export const GROUND_LABEL = 'Ground';
 
@@ -130,7 +136,7 @@ export function boardSpec(doc: Schematic, ex: Extraction = extract(doc)): BoardS
           const d = op.v(pins[0].net) - op.v(pins[1].net);
           if (Math.abs(d) > 0.05) { polarized = true; if (d < 0) pins.reverse(); (pins[0] as SpecPin).label = '+'; }
         }
-        items.push({ id: p.id, ref, kind: 'C', shape: big ? 'standing' : 'axial', value: fmtEng(p.value, 'F').replace(/\s/g, '').replace(/F$/, ''), pins, ...(polarized ? { polarized } : {}) });
+        items.push({ id: p.id, ref, kind: 'C', shape: big ? 'standing' : 'axial', value: fmtEng(p.value, 'F').replace(/\s/g, '').replace(/F$/, ''), pins, ...(polarized ? { polarized } : {}), ...(!big && (p.value ?? 0) < CERAMIC_C ? { ceramic: true } : {}) });
         if (big && !polarized) notes.push(`${ref}: no DC across it, so either way round (or use a non-polarised cap).`);
         break;
       }
@@ -204,16 +210,57 @@ export function boardSpec(doc: Schematic, ex: Extraction = extract(doc)): BoardS
   if (triangles.length) notes.push(`Op-amp supply pins (8 or 7 to ${vPlus === '9V' ? '9V' : roles.get(vPlus)?.[0] ?? vPlus}, 4 to ground) are implied in the schematic and wired on the board.`);
 
   for (const it of items) for (const pin of it.pins) use(pin.net);
+  const flow = signalFlow(doc, ex);
+  for (const it of items) {
+    const fs = it.pins.map(p => flow.get(p.net)).filter((f): f is number => f !== undefined);
+    if (fs.length) it.flow = fs.reduce((a, b) => a + b, 0) / fs.length;
+  }
   // A pad for every net that reaches an off-board part and something on the board; ground and the main
-  // supply always get one (power, and the jacks' sleeves).
+  // supply always get one (power, and the jacks' sleeves). Pads at the input end of the circuit go on the
+  // left, those at the output end on the right.
   if (onBoard.has(GND)) role(GND, GROUND_LABEL);
   for (const [n, rs] of roles) {
     const label = padLabel(n === GND ? [GROUND_LABEL, ...rs.filter(r => r !== GROUND_LABEL)] : rs);
     if (onBoard.has(n)) {
-      items.push({ id: `pad:${n}`, ref: label, kind: 'PAD', shape: 'pad', value: '', pins: [{ net: n }], ...(rs.includes('Input') ? { side: 'left' as const } : rs.includes('Output') ? { side: 'right' as const } : {}) });
+      const f = flow.get(n);
+      const side = rs.includes('Input') ? 'left' : rs.includes('Output') ? 'right' : f === undefined ? undefined : f < 0.35 ? 'left' : f > 0.65 ? 'right' : undefined;
+      items.push({ id: `pad:${n}`, ref: label, kind: 'PAD', shape: 'pad', value: '', pins: [{ net: n }], ...(side ? { side } : {}), ...(f !== undefined ? { flow: f } : {}) });
     } else if (rs.length > 1) offBoard.push(rs.join(' → '));
   }
   return { items, offBoard, notes, warnings, errors, ...(onBoard.has(GND) ? { ground: GND } : {}), ...(onBoard.has(vPlus) ? { supply: vPlus } : {}) };
+}
+
+/**
+ * How far along the signal path each net is: steps (through parts, off-board ones included) from the
+ * input, against steps to the output, as 0 at the input to 1 at the output. Ground and supply nets are
+ * left out (everything is next to them).
+ */
+function signalFlow(doc: Schematic, ex: Extraction): Map<string, number> {
+  const rails = new Set<string>([GND]);
+  const byPart = new Map<string, string[]>();
+  for (const [key, n] of ex.pinNet) {
+    const id = key.slice(0, key.lastIndexOf(':'));
+    byPart.set(id, [...(byPart.get(id) ?? []), n]);
+  }
+  for (const p of doc.parts) if (p.kind === 'SUPPLY') for (const n of byPart.get(p.id) ?? []) rails.add(n);
+  const adj = new Map<string, Set<string>>();
+  for (const p of doc.parts) {
+    if (['GND', 'SUPPLY', 'LABEL', 'PROBE', 'IN', 'OUT'].includes(p.kind)) continue;
+    const ns = [...new Set(byPart.get(p.id) ?? [])].filter(n => !rails.has(n));
+    for (const a of ns) for (const b of ns) if (a !== b) { if (!adj.has(a)) adj.set(a, new Set()); adj.get(a)!.add(b); }
+  }
+  const from = (kind: string): Map<string, number> => {
+    const d = new Map<string, number>(), queue: string[] = [];
+    for (const p of doc.parts) if (p.kind === kind) for (const n of byPart.get(p.id) ?? []) if (!d.has(n)) { d.set(n, 0); queue.push(n); }
+    for (let q = 0; q < queue.length; q++) for (const m of adj.get(queue[q]) ?? []) if (!d.has(m)) { d.set(m, d.get(queue[q])! + 1); queue.push(m); }
+    return d;
+  };
+  const dIn = from('IN'), dOut = from('OUT'), out = new Map<string, number>();
+  for (const n of new Set([...dIn.keys(), ...dOut.keys()])) {
+    const a = dIn.get(n), b = dOut.get(n);
+    out.set(n, a === undefined ? 1 : b === undefined ? 0 : a + b ? a / (a + b) : 0.5);
+  }
+  return out;
 }
 
 /** The spec with resistors and diodes standing upright (leads in neighbouring holes allowed): smaller boards. */

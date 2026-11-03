@@ -270,23 +270,32 @@ op-amp, not the diodes.
 
 ### Veroboard
 
-**Generate layout** lays the schematic out on stripboard, with the strips running left to right and
-the input on the left. It tries several arrangements at once and keeps the best one, aiming for
-23 × 23 holes or less (a 125B enclosure). Press **Try another** for a different arrangement.
+**Generate layout** lays the schematic out on stripboard, with the strips running left to right, the
+input end of the circuit on the left and the output end on the right. It tries several arrangements at
+once, aiming for 23 × 23 holes or less (a 125B enclosure). Some arrangements aim for the fewest holes,
+some for fewer, longer strips, and some for the fewest links.
+
+- **Choose a layout:** Up to three verified layouts are offered, best all round first. Each is tagged
+  with what it does best (**smallest**, **fewest strips**, **fewest links**). Click one to show it.
+  **Try more** searches again and keeps the layouts already found, so the choices can only get better.
 
 - **Stand resistors and diodes upright:** Their leads may then use neighbouring holes, as in most
   hand-drawn layouts: much smaller boards. A diode stands on its anode; the bar on its loop marks the
   cathode.
-- **Search:** **Quick** takes a few seconds; **Thorough** takes about four times as long and usually
-  finds a smaller board.
+- **Search:** **Quick** takes a few seconds. **Thorough** tries several times as many arrangements,
+  each searched for longer, so it takes longer and usually finds smaller boards.
 
 - **On the board:** Resistors, small caps and diodes lie flat, with at least one hole between their
-  leads. Electrolytics and LEDs stand up and may use neighbouring holes. Transistors go down a column.
-  Op-amps go in 8-pin chips, two to a dual package.
+  leads. Capacitors keep their leads close where they can, with a gap of one or two holes, as box and
+  disc caps can't stretch. Electrolytics and LEDs stand up and may use neighbouring holes. Transistors
+  go down a column. Op-amps go in 8-pin chips, two to a dual package.
 - **Off the board:** Pots, switches, jacks and power get a pad at the end of a strip, labelled
-  (e.g. **Drive 1**, **Tone 1 & 2**, **Ground, Volume 1**). Ground and 9V are on the bottom and top
-  strips. Connections between off-board parts alone (such as **Volume 2 → Output**) are listed
-  separately.
+  (e.g. **Drive 1**, **Tone 1 & 2**, **Ground, Volume 1**). Pads at the input end of the circuit
+  (the input jack, usually the gain pot) go on the left, those at the output end (such as the volume
+  pot) on the right. Ground and 9V are on the bottom and top strips. Connections between off-board
+  parts alone (such as **Volume 2 → Output**) are listed separately.
+- **The drawing:** Parts are labelled with their values in black on white. Film caps are red boxes,
+  caps under 1 nF orange ceramic discs, and electrolytics blue cans with a pale stripe on the − side.
 - **Verified:** The layout is checked from scratch: what the copper, cuts and links connect is
   compared with the schematic, net by net. A green ✓ means every connection is made and no two nets
   touch. The op-amps' supply pins (implied in the schematic) are included. A layout that doesn't
@@ -295,11 +304,11 @@ the input on the left. It tries several arrangements at once and keeps the best 
   gives each pinout as read with the flat face toward you. Check them against your parts' datasheets:
   pinouts vary between makers. Chips are numbered from pin 1 at the notch.
 - **Electrolytics:** The + lead is marked, from the DC voltages across the cap.
-- **Cuts and links only** shows just the strips, cuts and links, for preparing the board. Holes are
-  named by row letter and column number, as seen from the component side; turned over to cut, the
-  columns run the other way.
-- **Download SVG** saves the layout at true size (holes 0.1" apart when printed at 100%), and
-  **Download PNG** saves a picture.
+- **Cuts and links view** (on by default) draws the strips, cuts and links alone beside the layout,
+  for preparing the board. Holes are named by row letter and column number, as seen from the
+  component side; turned over to cut, the columns run the other way.
+- **Download SVG** saves the chosen layout at true size (holes 0.1" apart when printed at 100%), with
+  the cuts and links view beside it when that's shown. **Download PNG** saves a picture of the same.
 
 A schematic with an ideal unity buffer can't be laid out: replace it with a real buffer stage. An
 ideal supply other than the main one (such as a 4.5 V VREF supply) gets a pad, with a warning that the

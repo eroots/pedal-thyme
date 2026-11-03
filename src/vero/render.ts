@@ -59,7 +59,12 @@ export function veroSvg(spec: BoardSpec, b: Board, opt: VeroDrawOptions = {}): {
     // Chip outlines help find the place when cutting.
     spec.items.forEach((it, i) => { if (it.shape === 'dip8') o.push(chip(it, b.places[i], cx, cy, false)); });
   } else {
-    spec.items.forEach((it, i) => { if (it.shape !== 'pad') o.push(part(it, footprint(it, b.places[i]).leads, b.places[i], cx, cy)); });
+    const labels = new Labels();
+    for (const [c, r] of b.cuts) labels.obstacle([cx(c) - 7, cy(r) - 7, cx(c) + 7, cy(r) + 7]);
+    for (const l of b.links) for (const h of [l.a, l.b]) labels.hole(cx(h[0]), cy(h[1]));
+    spec.items.forEach((it, i) => { for (const h of footprint(it, b.places[i]).leads) labels.hole(cx(h[0]), cy(h[1])); });
+    spec.items.forEach((it, i) => { if (it.shape !== 'pad') o.push(part(it, footprint(it, b.places[i]).leads, b.places[i], cx, cy, labels)); });
+    o.push(labels.render());
   }
 
   const style = '<style>.vg{font:9px sans-serif;fill:#8a7a55}.vp{font:600 11px sans-serif;fill:#222}.vr{font:600 9px sans-serif}.vv{font:8.5px sans-serif}.vl{font:700 8px sans-serif;fill:#111}</style>';
@@ -68,9 +73,43 @@ export function veroSvg(spec: BoardSpec, b: Board, opt: VeroDrawOptions = {}): {
 }
 
 type C = (n: number) => number;
+type Box = [number, number, number, number];
+type Anchor = 'start' | 'middle' | 'end';
 
-function part(it: SpecItem, leads: Hole[], pl: { dir: 'v' | 'h'; flip: boolean }, cx: C, cy: C): string {
-  if (it.shape === 'dip8') return chip(it, pl as never, cx, cy, true);
+/**
+ * Part labels, placed last: each tries its candidate spots in turn and takes the first that is clear of
+ * part bodies, leads, cuts and the labels already placed (or the least crowded one).
+ */
+class Labels {
+  private items: { html: string; cls: string; w: number; cands: [number, number, Anchor][] }[] = [];
+  private boxes: Box[] = [];
+  obstacle(b: Box): void { this.boxes.push(b); }
+  hole(x: number, y: number, r = 3.5): void { this.boxes.push([x - r, y - r, x + r, y + r]); }
+  add(html: string, chars: number, cls: string, cands: [number, number, Anchor][]): void { this.items.push({ html, cls, w: chars * 5.3 + 2, cands }); }
+  render(): string {
+    const out: string[] = [], placed: Box[] = [];
+    const boxOf = (x: number, y: number, a: Anchor, w: number): Box => { const x0 = a === 'start' ? x : a === 'end' ? x - w : x - w / 2; return [x0, y - 8, x0 + w, y + 2]; };
+    const overlap = (p: Box, q: Box) => Math.max(0, Math.min(p[2], q[2]) - Math.max(p[0], q[0])) * Math.max(0, Math.min(p[3], q[3]) - Math.max(p[1], q[1]));
+    for (const l of this.items) {
+      let best: [number, number, Anchor] = l.cands[0], bestHit = Infinity;
+      for (const c of l.cands) {
+        const b = boxOf(c[0], c[1], c[2], l.w);
+        let hit = 0;
+        for (const o of this.boxes) hit += overlap(b, o);
+        for (const o of placed) hit += 3 * overlap(b, o);
+        if (hit < bestHit) { best = c; bestHit = hit; }
+        if (hit === 0) break;
+      }
+      placed.push(boxOf(best[0], best[1], best[2], l.w));
+      out.push(`<text class="${l.cls}" x="${best[0]}" y="${best[1]}" text-anchor="${best[2]}" fill="#123">${l.html}</text>`);
+    }
+    return out.join('');
+  }
+}
+
+function part(it: SpecItem, leads: Hole[], pl: { dir: 'v' | 'h'; flip: boolean }, cx: C, cy: C, L: Labels): string {
+  const ref = esc(it.ref);
+  if (it.shape === 'dip8') { const c = chip(it, pl as never, cx, cy, true); L.obstacle(chipBox(pl as never, cx, cy)); return c; }
   if (it.shape === 'to92') {
     // Three leads down a column; the flat face is on the left when the leads read top to bottom as the
     // pinout (flat face toward you, left to right), on the right when turned round.
@@ -78,13 +117,26 @@ function part(it: SpecItem, leads: Hole[], pl: { dir: 'v' | 'h'; flip: boolean }
     const flatLeft = leads[0][1] < leads[2][1], fx = flatLeft ? x - 6 : x + 6, bulge = flatLeft ? 1 : 0;
     const out = [`<path d="M ${fx} ${top} A ${(bot - top) / 2} ${(bot - top) / 2} 0 0 ${bulge} ${fx} ${bot} Z" fill="#9aa0a6" fill-opacity="0.85" stroke="#555"/>`];
     leads.forEach((h, k) => out.push(`<circle cx="${cx(h[0])}" cy="${cy(h[1])}" r="2.4" fill="#333"/><text class="vl" x="${flatLeft ? x - 10 : x + 10}" y="${cy(h[1]) + 3}" text-anchor="${flatLeft ? 'end' : 'start'}">${esc(it.pins[k].label ?? '')}</text>`));
-    out.push(`<text class="vr" x="${x}" y="${top - 3}" text-anchor="middle">${esc(it.ref)}</text>`);
+    L.obstacle([x - 15, top, x + 15, bot]);
+    L.add(ref, it.ref.length, 'vr', [[x, top - 3, 'middle'], [x, bot + 9, 'middle'], [flatLeft ? x + 14 : x - 14, (top + bot) / 2 + 3, flatLeft ? 'start' : 'end']]);
     return out.join('');
   }
   const [a, b] = leads, ax = cx(a[0]), ay = cy(a[1]), bx = cx(b[0]), by = cy(b[1]);
   const vertical = a[0] === b[0], len = Math.hypot(bx - ax, by - ay), mx = (ax + bx) / 2, my = (ay + by) / 2;
   const out = [`<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#9a9a9a" stroke-width="1.6"/>`];
   for (const [hx, hy] of [[ax, ay], [bx, by]]) out.push(`<circle cx="${hx}" cy="${hy}" r="2.4" fill="#333"/>`);
+  if (it.shape === 'standing' && (it.kind === 'R' || it.kind === 'D')) {
+    // Upright resistor or diode: the body stands on the first lead, the other lead loops over to its hole.
+    // A diode's body stands on the anode; the bar on the loop marks the cathode.
+    const diode = it.kind === 'D', ux = (bx - ax) / (len || 1), uy = (by - ay) / (len || 1);
+    out.push(`<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#777" stroke-width="2.2"/>`);
+    if (diode) out.push(`<line x1="${bx - ux * 6 - uy * 5}" y1="${by - uy * 6 + ux * 5}" x2="${bx - ux * 6 + uy * 5}" y2="${by - uy * 6 - ux * 5}" stroke="#222" stroke-width="2.5"/>`);
+    out.push(`<circle cx="${ax}" cy="${ay}" r="7.5" fill="${diode ? '#222' : '#8ec3ea'}" stroke="#334" stroke-width="0.8"/>`);
+    L.obstacle([ax - 7.5, ay - 7.5, ax + 7.5, ay + 7.5]);
+    const html = `<tspan class="vr">${ref}</tspan> ${esc(it.value)}`, n = it.ref.length + it.value.length + 1;
+    L.add(html, n, 'vv', [[ax + 10, ay + 3, 'start'], [ax - 10, ay + 3, 'end'], [ax, ay - 10, 'middle'], [ax, ay + 18, 'middle']]);
+    return out.join('');
+  }
   if (it.shape === 'standing') {
     const r = Math.max(8, Math.min(13, len / 2 + 4)), led = it.kind === 'LED';
     out.push(`<circle cx="${mx}" cy="${my}" r="${r}" fill="${led ? '#e54848' : '#3d6fae'}" fill-opacity="0.9" stroke="#223"/>`);
@@ -94,7 +146,8 @@ function part(it: SpecItem, leads: Hole[], pl: { dir: 'v' | 'h'; flip: boolean }
       if (minus) out.push(`<text class="vl" x="${minus[0] + (vertical ? 9 : 0)}" y="${minus[1] + (vertical ? 3 : -7)}" text-anchor="middle">−</text>`);
     }
     out.push(`<text class="vv" x="${mx}" y="${my + 3}" text-anchor="middle" fill="#fff">${esc(it.value)}</text>`);
-    out.push(`<text class="vr" x="${mx + r + 2}" y="${my - r + 4}" text-anchor="start">${esc(it.ref)}</text>`);
+    L.obstacle([mx - r, my - r, mx + r, my + r]);
+    L.add(ref, it.ref.length, 'vr', [[mx + r + 2, my - r + 4, 'start'], [mx - r - 2, my - r + 4, 'end'], [mx, my - r - 3, 'middle'], [mx, my + r + 9, 'middle'], [mx + r + 2, my + r, 'start'], [mx - r - 2, my + r, 'end']]);
     return out.join('');
   }
   // Lying part: a body between the leads, labelled along it.
@@ -109,13 +162,16 @@ function part(it: SpecItem, leads: Hole[], pl: { dir: 'v' | 'h'; flip: boolean }
   const flipText = ang > 90 || ang <= -90, both = `${it.ref} ${it.value}`, fits = both.length * 5.2 <= bl - 4;
   out.push(`<text class="vv" x="0" y="3" text-anchor="middle" fill="${diode || cap ? '#fff' : '#123'}"${flipText ? ' transform="rotate(180)"' : ''}>${esc(fits ? both : it.value)}</text>`);
   out.push('</g>');
+  L.obstacle(vertical ? [mx - bw / 2, my - bl / 2, mx + bw / 2, my + bl / 2] : [mx - bl / 2, my - bw / 2, mx + bl / 2, my + bw / 2]);
   if (!fits) {
-    out.push(vertical
-      ? `<text class="vr" x="${mx + 7}" y="${my + 3}" text-anchor="start">${esc(it.ref)}</text>`
-      : `<text class="vr" x="${mx}" y="${my - 7}" text-anchor="middle">${esc(it.ref)}</text>`);
+    L.add(ref, it.ref.length, 'vr', vertical
+      ? [[mx + 7, my + 3, 'start'], [mx - 7, my + 3, 'end'], [mx + 7, my - bl / 2 + 6, 'start'], [mx - 7, my + bl / 2, 'end'], [mx, my - bl / 2 - 3, 'middle']]
+      : [[mx, my - 7, 'middle'], [mx, my + 13, 'middle'], [mx - bl / 2 - 3, my + 3, 'end'], [mx + bl / 2 + 3, my + 3, 'start']]);
   }
   return out.join('');
 }
+
+const chipBox = (pl: { x: number; y: number }, cx: C, cy: C): Box => [cx(pl.x) - 6, cy(pl.y) - 9, cx(pl.x + 3) + 6, cy(pl.y + 3) + 9];
 
 function chip(it: SpecItem, pl: { x: number; y: number; flip: boolean }, cx: C, cy: C, labels: boolean): string {
   const { x, y } = pl, x0 = cx(x) - 6, x1 = cx(x + 3) + 6, y0 = cy(y) - 9, y1 = cy(y + 3) + 9;

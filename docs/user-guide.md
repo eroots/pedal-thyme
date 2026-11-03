@@ -268,6 +268,12 @@ op-amp, not the diodes.
 the input on the left. It tries several arrangements at once and keeps the best one, aiming for
 23 × 23 holes or less (a 125B enclosure). Press **Try another** for a different arrangement.
 
+- **Stand resistors and diodes upright:** Their leads may then use neighbouring holes, as in most
+  hand-drawn layouts: much smaller boards. A diode stands on its anode; the bar on its loop marks the
+  cathode.
+- **Search:** **Quick** takes a few seconds; **Thorough** takes about four times as long and usually
+  finds a smaller board.
+
 - **On the board:** Resistors, small caps and diodes lie flat, with at least one hole between their
   leads. Electrolytics and LEDs stand up and may use neighbouring holes. Transistors go down a column.
   Op-amps go in 8-pin chips, two to a dual package.

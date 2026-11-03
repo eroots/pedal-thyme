@@ -5,7 +5,7 @@ import type { Extraction } from '../schematic/extract';
 import type { Schematic } from '../schematic/types';
 import type { GenerateResult } from '../vero/generate';
 import { cutList, veroSvg } from '../vero/render';
-import { boardSpec, type BoardSpec } from '../vero/spec';
+import { boardSpec, standUpright, type BoardSpec } from '../vero/spec';
 import type { VeroMessage, VeroRequest } from '../vero/vero.worker';
 import VeroWorker from '../vero/vero.worker?worker&inline';
 import { safeFileName, svgToPng } from './files';
@@ -33,7 +33,7 @@ export function initVeroPanel(ctx: () => VeroContext): VeroPanel {
   }
 
   /** One layout per seed, in parallel; resolves with each result (or null if a worker failed). */
-  function round(spec: BoardSpec, seeds: number[], onProgress: (f: number) => void): Promise<(GenerateResult | null)[]> {
+  function round(spec: BoardSpec, seeds: number[], effort: number, onProgress: (f: number) => void): Promise<(GenerateResult | null)[]> {
     const frac = seeds.map(() => 0);
     return Promise.all(seeds.map((s, k) => new Promise<GenerateResult | null>(resolve => {
       const w = new VeroWorker();
@@ -44,13 +44,14 @@ export function initVeroPanel(ctx: () => VeroContext): VeroPanel {
         w.terminate(); workers.delete(w);
         resolve(m.type === 'done' ? m.result : null);
       };
-      w.postMessage({ spec, seed: s } satisfies VeroRequest);
+      w.postMessage({ spec, seed: s, effort } satisfies VeroRequest);
     })));
   }
 
   async function generate(): Promise<void> {
     if (busy) return;
-    const c = ctx(), spec = boardSpec(c.doc, c.ex);
+    const c = ctx(), plain = boardSpec(c.doc, c.ex);
+    const spec = $<HTMLInputElement>('#vUpright').checked ? standUpright(plain) : plain, effort = +$<HTMLSelectElement>('#vEffort').value || 1;
     if (spec.errors.length) { msg(`<span class="warnc">${spec.errors.map(esc).join(' ')}</span>`); return; }
     if (!spec.items.some(it => it.shape !== 'pad')) { msg('There are no parts to put on a board.'); return; }
     busy = true;
@@ -63,7 +64,7 @@ export function initVeroPanel(ctx: () => VeroContext): VeroPanel {
       for (let k = 0; k < ROUNDS && !(best?.check.ok); k++) {
         msg(k ? 'No verified layout yet: trying more…' : 'Placing parts and routing links…');
         const seeds = Array.from({ length: LANES }, () => seed++);
-        const got = await round(spec, seeds, f => { prog.value = (k + f) / ROUNDS; });
+        const got = await round(spec, seeds, effort, f => { prog.value = (k + f) / ROUNDS; });
         if (!busy) return; // stopped
         for (const r of got) if (r && (!best || rank(r) < rank(best))) best = r;
       }
@@ -101,6 +102,19 @@ export function initVeroPanel(ctx: () => VeroContext): VeroPanel {
       + `</div>`;
     msg(stale ? '<span class="warnc">The schematic has changed: generate the layout again.</span>' : '');
   }
+
+  // The layout options are remembered (where the browser allows it).
+  const KEY = 'pedal-filter-lab.vero';
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { upright?: boolean; effort?: string };
+    $<HTMLInputElement>('#vUpright').checked = !!saved.upright;
+    if (saved.effort) $<HTMLSelectElement>('#vEffort').value = saved.effort;
+  } catch { /* storage blocked: defaults */ }
+  const remember = () => {
+    try { localStorage.setItem(KEY, JSON.stringify({ upright: $<HTMLInputElement>('#vUpright').checked, effort: $<HTMLSelectElement>('#vEffort').value })); } catch { /* not kept */ }
+  };
+  $('#vUpright').addEventListener('change', remember);
+  $('#vEffort').addEventListener('change', remember);
 
   $('#vGen').addEventListener('click', () => { void generate(); });
   $('#vAgain').addEventListener('click', () => { void generate(); });

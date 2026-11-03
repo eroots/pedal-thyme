@@ -212,6 +212,11 @@ export function boardSpec(doc: Schematic, ex: Extraction = extract(doc)): BoardS
   return { items, offBoard, notes, warnings, errors, ...(onBoard.has(GND) ? { ground: GND } : {}), ...(onBoard.has(vPlus) ? { supply: vPlus } : {}) };
 }
 
+/** The spec with resistors and diodes standing upright (leads in neighbouring holes allowed): smaller boards. */
+export function standUpright(spec: BoardSpec): BoardSpec {
+  return { ...spec, items: spec.items.map(it => (it.shape === 'axial' && (it.kind === 'R' || it.kind === 'D') ? { ...it, shape: 'standing' as const } : it)) };
+}
+
 /** "Tone 1", "Tone 2" → "Tone 1 & 2"; different controls joined with commas. */
 export function padLabel(roles: string[]): string {
   const groups = new Map<string, string[]>();

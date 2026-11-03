@@ -2,7 +2,7 @@
 import { generateLayout, type GenerateResult } from './generate';
 import type { BoardSpec } from './spec';
 
-export interface VeroRequest { spec: BoardSpec; seed: number }
+export interface VeroRequest { spec: BoardSpec; seed: number; effort: number }
 export type VeroMessage =
   | { type: 'progress'; fraction: number }
   | { type: 'done'; result: GenerateResult }
@@ -11,7 +11,7 @@ export type VeroMessage =
 self.onmessage = (e: MessageEvent<VeroRequest>) => {
   const post = (m: VeroMessage) => (self as unknown as Worker).postMessage(m);
   try {
-    const result = generateLayout(e.data.spec, { seed: e.data.seed, runs: 1, onProgress: fraction => post({ type: 'progress', fraction }) });
+    const result = generateLayout(e.data.spec, { seed: e.data.seed, effort: e.data.effort, runs: 1, onProgress: fraction => post({ type: 'progress', fraction }) });
     post({ type: 'done', result });
   } catch (err) {
     post({ type: 'error', message: (err as Error).message || String(err) });

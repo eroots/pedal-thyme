@@ -4,7 +4,7 @@ import { GND } from '../src/engine/netlist';
 import { checkBoard, footprint, type Board } from '../src/vero/board';
 import { generateLayout } from '../src/vero/generate';
 import { cutList, veroSvg } from '../src/vero/render';
-import { boardSpec, padLabel } from '../src/vero/spec';
+import { boardSpec, padLabel, standUpright } from '../src/vero/spec';
 
 const spec = (id: string) => boardSpec(TEMPLATES.find(t => t.id === id)!.build());
 
@@ -63,6 +63,15 @@ describe('veroboard layouts', () => {
       expect(cutList(r.board).cuts.length).toBe(r.board.cuts.length);
     }, 30000);
   }
+
+  it('with resistors and diodes upright: leads may use neighbouring holes, and the layout still verifies', () => {
+    const s = standUpright(spec('rat'));
+    expect(s.items.filter(it => it.kind === 'R' || it.kind === 'D').every(it => it.shape === 'standing')).toBe(true);
+    expect(s.items.filter(it => it.kind === 'C' && it.shape === 'axial').length).toBeGreaterThan(0); // small caps still lie
+    const r = generateLayout(s, { seed: 1, runs: 1 });
+    expect(r.check.problems).toEqual([]);
+    expect(veroSvg(s, r.board).svg).toMatch(/<svg/);
+  }, 30000);
 
   it('the checker catches a missing cut, a missing link and two leads in one hole', () => {
     const s = spec('rat'), r = generateLayout(s, { seed: 2, runs: 1 });

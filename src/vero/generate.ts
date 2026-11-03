@@ -9,9 +9,13 @@ import type { BoardSpec } from './spec';
 export interface GenerateOptions {
   /** Different seeds give different layouts. */
   seed?: number;
+  /** How long to search, as a multiple of the default (longer searches find smaller boards). */
+  effort?: number;
   /** Annealing steps per run, and runs. */
   steps?: number;
   runs?: number;
+  /** Weight of the board's area (tuning). */
+  area?: number;
   /** Weight of keeping ground and supply on the bottom and top strips (tuning). */
   rail?: number;
   /** Size to stay within (holes). */
@@ -35,12 +39,14 @@ function rng(seed: number): () => number {
 const HARD = 1000, UNLINKED = 1500, LINK = 30, LINK_LEN = 4, CUT = 2, SIZE = 8, OVER = 150;
 /** A ground lead off the bottom strip, or a supply lead off the top one (the usual layout). */
 const RAIL = 3;
+/** The board's area, on top of its width and height (squarer, smaller boards). */
+const AREA = 1;
 
 interface Eval { cost: number; hard: number; unlinked: number; links: Link[]; x0: number; x1: number; y0: number; y1: number }
 
 export function generateLayout(spec: BoardSpec, opt: GenerateOptions = {}): GenerateResult {
   const items = spec.items, n = items.length;
-  const railW = opt.rail ?? RAIL;
+  const railW = opt.rail ?? RAIL, areaW = opt.area ?? AREA;
   const maxCols = opt.maxCols ?? 23, maxRows = opt.maxRows ?? 23;
   const nets = new Map<string, number>();
   const netOf = items.map(it => it.pins.map(p => { if (!nets.has(p.net)) nets.set(p.net, nets.size); return nets.get(p.net)!; }));
@@ -226,7 +232,7 @@ export function generateLayout(spec: BoardSpec, opt: GenerateOptions = {}): Gene
     }
     const W = bx1 - bx0 + 1, H = y1 - y0 + 1;
     const cost = HARD * hard + UNLINKED * need + LINK * placed + LINK_LEN * linkLen + CUT * cuts
-      + railW * offRail + SIZE * (W + H) + OVER * (Math.max(0, W - maxCols) + Math.max(0, H - maxRows));
+      + railW * offRail + SIZE * (W + H) + areaW * W * H + OVER * (Math.max(0, W - maxCols) + Math.max(0, H - maxRows));
     return { cost, hard, unlinked: need, links, x0: bx0, x1: bx1, y0, y1 };
 
   }
@@ -272,10 +278,50 @@ export function generateLayout(spec: BoardSpec, opt: GenerateOptions = {}): Gene
     return others.length ? others[Math.floor(rand() * others.length)] : null;
   };
 
-  const runs = opt.runs ?? 3, steps = opt.steps ?? 2500 * n;
+  const runs = opt.runs ?? 3, steps = opt.steps ?? Math.round(2500 * n * (opt.effort ?? 1));
   let best: { cost: number; state: Int32Array[]; eval: Eval } | null = null;
   const snapshot = () => [Int32Array.from(X), Int32Array.from(Y), Int32Array.from(D), Int32Array.from(S), Int32Array.from(F)];
   const restore = (s: Int32Array[]) => { X.set(s[0]); Y.set(s[1]); D.set(s[2]); S.set(s[3]); F.set(s[4]); };
+
+  /** Rows (axis 1) or columns (axis 0) a part spans. */
+  const extent = (i: number, axis: number): [number, number] => {
+    const p = axis ? Y[i] : X[i];
+    switch (shape[i]) {
+      case 'to92': return axis ? [p, p + 2] : [p, p];
+      case 'dip8': return [p, p + 3];
+      default: return (D[i] === 0) === (axis === 1) ? [p, p + S[i]] : [p, p];
+    }
+  };
+  /**
+   * Take out strips (and columns) with nothing on them: parts and links over them get shorter. Kept only
+   * if the board still routes completely and scores better.
+   */
+  function squeeze(): void {
+    let base = evaluate(true);
+    if (base.hard || base.unlinked) return;
+    for (let pass = 0, improved = true; pass < 4 && improved; pass++) {
+      improved = false;
+      for (const axis of [1, 0]) {
+        for (let c = (axis ? base.y1 : base.x1) - 1; c > (axis ? base.y0 : base.x0); c--) {
+          const saved = snapshot();
+          let ok = true;
+          for (let i = 0; i < n && ok; i++) {
+            if (isPad[i]) { if (axis) { if (Y[i] === c) ok = false; else if (Y[i] > c) Y[i]--; } continue; }
+            const [from, to] = extent(i, axis);
+            if (from > c) { if (axis) Y[i]--; else X[i]--; }
+            else if (to >= c) {
+              const along = (shape[i] === 'axial' || shape[i] === 'standing') && (D[i] === 0) === (axis === 1);
+              if (along && from < c && to > c && S[i] > (shape[i] === 'standing' ? 1 : 2)) S[i]--;
+              else ok = false;
+            }
+          }
+          const next = ok ? evaluate(true) : null;
+          if (next && !next.hard && !next.unlinked && next.cost < base.cost) { base = next; improved = true; }
+          else restore(saved);
+        }
+      }
+    }
+  }
 
   for (let run = 0; run < runs; run++) {
     init();
@@ -333,6 +379,7 @@ export function generateLayout(spec: BoardSpec, opt: GenerateOptions = {}): Gene
   }
 
   restore(best!.state);
+  squeeze();
   const ev = evaluate(true, true);
   // Shift to the board's own coordinates (top-left hole 0, 0).
   const places: Placement[] = items.map((it, i): Placement => {

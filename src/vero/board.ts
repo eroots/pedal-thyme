@@ -1,6 +1,7 @@
 // A veroboard: copper strips run left to right (one per row), parts sit on top with their leads in holes,
-// cuts break strips at holes, and wire links join strips. `checkBoard` works out what the copper connects
-// and compares it with the spec: every net's leads on one piece of copper, and no two nets touching.
+// cuts break strips at holes, and wire links join strips (they may run under a chip). `checkBoard` works
+// out what the copper connects and compares it with the spec: every net's leads on one piece of copper,
+// and no two nets touching.
 import type { BoardSpec, SpecItem } from './spec';
 
 export type Hole = [col: number, row: number];
@@ -28,8 +29,11 @@ export interface Board {
   cuts: Hole[];
 }
 
-/** The holes a part's leads go in (footprint order), and the holes its body covers. */
-export function footprint(it: SpecItem, p: Placement): { leads: Hole[]; body: Hole[] } {
+/**
+ * The holes a part's leads go in (footprint order), the holes its body covers, and (chips) the holes under
+ * it, where links may go but no other part.
+ */
+export function footprint(it: SpecItem, p: Placement): { leads: Hole[]; body: Hole[]; under?: Hole[] } {
   const { x, y } = p;
   switch (it.shape) {
     case 'pad': return { leads: [[x, y]], body: [] };
@@ -45,9 +49,9 @@ export function footprint(it: SpecItem, p: Placement): { leads: Hole[]; body: Ho
         const left = i < 4, k = left ? i : 7 - i;
         leads.push(p.flip ? [left ? x + 3 : x, y + 3 - k] : [left ? x : x + 3, y + k]);
       }
-      const body: Hole[] = [];
-      for (let k = 0; k < 4; k++) body.push([x + 1, y + k], [x + 2, y + k]);
-      return { leads, body };
+      const under: Hole[] = [];
+      for (let k = 0; k < 4; k++) under.push([x + 1, y + k], [x + 2, y + k]);
+      return { leads, body: [], under };
     }
     default: {
       const s = p.span, end: Hole = p.dir === 'v' ? [x, y + s] : [x + s, y];
@@ -127,7 +131,21 @@ export function checkBoard(spec: BoardSpec, b: Board): CheckResult {
     if (over.has(k(h))) problems.push(`${who} and ${over.get(k(h))} overlap.`);
     over.set(k(h), who);
   };
-  spec.items.forEach((it, i) => { for (const h of footprint(it, b.places[i]).body) cover(h, it.ref); });
+  // Under a chip: links may end or run there, but no part's lead or body.
+  const chipOver = new Map<string, string>();
+  spec.items.forEach((it, i) => {
+    for (const h of footprint(it, b.places[i]).under ?? []) {
+      if (chipOver.has(k(h))) problems.push(`${it.ref} and ${chipOver.get(k(h))} overlap.`);
+      chipOver.set(k(h), it.ref);
+    }
+  });
+  for (const l of leads) if (l.item >= 0 && chipOver.has(k(l.at))) problems.push(`${label(spec, l)} is under ${chipOver.get(k(l.at))}.`);
+  spec.items.forEach((it, i) => {
+    for (const h of footprint(it, b.places[i]).body) {
+      cover(h, it.ref);
+      if (chipOver.has(k(h))) problems.push(`${it.ref} and ${chipOver.get(k(h))} overlap.`);
+    }
+  });
   for (const l of b.links) for (const h of linkBody(l)) cover(h, 'a link');
 
   const byNet = new Map<string, Lead[]>();

@@ -89,6 +89,7 @@ export function generateLayout(spec: BoardSpec, opt: GenerateOptions = {}): Gene
 
   // Scratch for evaluation.
   const stamp = new Int32Array(G * G), what = new Int32Array(G * G); // what: net + 1 for a lead, −1 for a body
+  const chipStamp = new Int32Array(G * G); // holes under a chip: links may use them, parts may not
   let gen = 0;
 
   // State: per item x, y, dir (0 v, 1 h), span, flip. Pads use x as the side (0 left, 1 right).
@@ -103,7 +104,7 @@ export function generateLayout(spec: BoardSpec, opt: GenerateOptions = {}): Gene
     let hard = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, capSpan = 0;
     lx.length = 0; ly.length = 0; ln.length = 0;
     const lead = (x: number, y: number, net: number) => { lx.push(x); ly.push(y); ln.push(net); };
-    const bodies: number[] = [];
+    const bodies: number[] = [], under: number[] = [];
     for (let i = 0; i < n; i++) {
       if (isPad[i]) continue;
       const x = X[i], y = Y[i], nets_ = netOf[i];
@@ -118,7 +119,7 @@ export function generateLayout(spec: BoardSpec, opt: GenerateOptions = {}): Gene
             const left = p < 4, k = left ? p : 7 - p;
             if (F[i]) lead(left ? x + 3 : x, y + 3 - k, nets_[p]); else lead(left ? x : x + 3, y + k, nets_[p]);
           }
-          for (let k = 0; k < 4; k++) bodies.push(x + 1, y + k, x + 2, y + k);
+          for (let k = 0; k < 4; k++) under.push(x + 1, y + k, x + 2, y + k);
           x0 = Math.min(x0, x); x1 = Math.max(x1, x + 3); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 3);
           mid[i] = x + 1.5;
           break;
@@ -159,6 +160,12 @@ export function generateLayout(spec: BoardSpec, opt: GenerateOptions = {}): Gene
       const h = idx(bodies[j], bodies[j + 1]);
       if (h < 0 || h >= G * G) { hard += 5; continue; }
       if (stamp[h] === gen) hard++; else { stamp[h] = gen; what[h] = -1; }
+    }
+    // Under a chip: no other part, but links may end and run there (flat under the chip or its socket).
+    for (let j = 0; j < under.length; j += 2) {
+      const h = idx(under[j], under[j + 1]);
+      if (h < 0 || h >= G * G) { hard += 5; continue; }
+      if (stamp[h] === gen || chipStamp[h] === gen) hard++; else chipStamp[h] = gen;
     }
 
     // Strips: leads by row, in order; neighbours of different nets need a hole between them to cut.

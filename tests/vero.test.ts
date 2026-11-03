@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { TEMPLATES } from '../src/builder/templates';
 import { GND } from '../src/engine/netlist';
-import { checkBoard, footprint, type Board } from '../src/vero/board';
+import { checkBoard, cutsFor, footprint, type Board } from '../src/vero/board';
 import { chooseLayouts } from '../src/vero/choose';
 import { generateLayout, type GenerateResult } from '../src/vero/generate';
 import { cutList, veroSheet, veroSvg } from '../src/vero/render';
-import { boardSpec, padLabel, standUpright } from '../src/vero/spec';
+import { boardSpec, padLabel, standUpright, type BoardSpec } from '../src/vero/spec';
 
 const spec = (id: string) => boardSpec(TEMPLATES.find(t => t.id === id)!.build());
 
@@ -125,6 +125,41 @@ describe('veroboard layouts', () => {
     });
     expect(bad.problems.join(' ')).toMatch(/share a hole/);
   }, 30000);
+});
+
+describe('under a chip', () => {
+  // A chip with pins 1 and 2 joined (a follower's output and − input), the other pins unused.
+  const chipSpec = (extra: BoardSpec['items'] = []): BoardSpec => ({
+    items: [{ id: 'u', ref: 'U1', shape: 'dip8', kind: 'OA', value: 'TL072', pins: Array.from({ length: 8 }, (_, k) => ({ net: k < 2 ? 'a' : `nc:${k}`, label: String(k + 1) })) }, ...extra],
+    offBoard: [], notes: [], warnings: [], errors: [],
+  });
+  const place = (x: number, y: number, span = 0): Board['places'][number] => ({ x, y, dir: 'v', span, flip: false });
+
+  it('a link may run under the chip, and its cut goes beside it', () => {
+    const spec = chipSpec(), b: Board = { cols: 4, rows: 4, places: [place(0, 0)], links: [{ net: 'a', a: [1, 0], b: [1, 1] }], cuts: [] };
+    b.cuts = cutsFor(spec, b);
+    expect(b.cuts).toContainEqual([2, 0]); // pin 1's strip runs under the chip to the link, cut next to it
+    expect(b.cuts).toContainEqual([1, 2]); // rows without a link: the first hole
+    expect(checkBoard(spec, b).problems).toEqual([]);
+  });
+
+  it('but no part may', () => {
+    const spec = chipSpec([{ id: 'r', ref: 'R1', shape: 'standing', kind: 'R', value: '1k', pins: [{ net: 'nc:2' }, { net: 'nc:3' }] }]);
+    const b: Board = { cols: 4, rows: 4, places: [place(0, 0), place(1, 2, 1)], links: [], cuts: [] };
+    b.cuts = cutsFor(spec, b);
+    expect(checkBoard(spec, b).problems.join(' ')).toMatch(/R1 is under U1/);
+  });
+
+  it('layouts use the space under the chips', () => {
+    let under = 0;
+    for (const id of ['rat', 'zendrive', 'ts']) for (const seed of [1, 2]) {
+      const s = spec(id), r = generateLayout(s, { seed, runs: 1 });
+      expect(r.check.problems).toEqual([]);
+      const holes = new Set(s.items.flatMap((it, i) => footprint(it, r.board.places[i]).under ?? []).map(h => `${h}`));
+      under += r.board.links.filter(l => holes.has(`${l.a}`) || holes.has(`${l.b}`)).length;
+    }
+    expect(under).toBeGreaterThan(0);
+  }, 120000);
 });
 
 describe('polarised capacitors', () => {

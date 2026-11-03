@@ -49,7 +49,8 @@ and the net of each lead (op-amps packed two to a dual DIP, with their implied s
 per net that reaches an off-board part, and each part's place in the signal path (steps from the input
 against steps to the output). `generateLayout` places the parts by simulated annealing on the
 hole grid: a candidate's copper follows from its leads (strips cut between leads of different nets),
-each net's pieces are joined by the shortest vertical links, and the score adds rule breaks, unjoined
+each net's pieces are joined by the shortest vertical links (which may run under a chip, where no part
+may go), and the score adds rule breaks, unjoined
 nets, links, cuts, board size, stretched capacitors and parts out of signal order (ground and supply
 preferring the bottom and top strips). A profile sets what board size means: fewest holes, fewest
 strips, or fewest links. Besides single-part moves, a step may move a part with its neighbours or open

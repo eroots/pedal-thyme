@@ -1,7 +1,7 @@
 // Veroboard drawing (seen from the component side, strips left to right): copper strips, cuts, links,
 // parts labelled with their values (black on white), pin labels where they matter, and the off-board pads
 // labelled at the strip ends. Holes are on a 0.1" (2.54 mm) pitch, so the SVG prints at true size.
-import { footprint, type Board, type Hole } from './board';
+import { footprint, linkBody, type Board, type Hole } from './board';
 import type { BoardSpec, SpecItem } from './spec';
 
 const P = 20; // drawing units per hole (0.1")
@@ -54,20 +54,27 @@ export function veroSvg(spec: BoardSpec, b: Board, opt: VeroDrawOptions = {}): V
     o.push(`<circle cx="${x}" cy="${y}" r="3" fill="#ddd" stroke="#555"/>`);
     o.push(`<text class="vp" x="${left ? x2 - 6 : x2 + 6}" y="${y + 4}" text-anchor="${left ? 'end' : 'start'}">${esc(it.ref)}</text>`);
   }
+  // Chips before the links, so links running under them show.
+  const labels = showParts ? new Labels() : null;
+  spec.items.forEach((it, i) => { if (it.shape === 'dip8') o.push(chip(it, b.places[i], cx, cy, labels)); });
   // Links.
   for (const l of b.links) {
     o.push(`<line x1="${cx(l.a[0])}" y1="${cy(l.a[1])}" x2="${cx(l.b[0])}" y2="${cy(l.b[1])}" stroke="#8d949b" stroke-width="3.6" stroke-linecap="round"/>`);
     for (const h of [l.a, l.b]) o.push(`<circle cx="${cx(h[0])}" cy="${cy(h[1])}" r="2.8" fill="#555"/>`);
   }
-  if (!showParts) {
-    // Chip outlines help find the place when cutting.
-    spec.items.forEach((it, i) => { if (it.shape === 'dip8') o.push(chip(it, b.places[i], cx, cy, null)); });
-  } else {
-    const labels = new Labels();
+  if (labels) {
     for (const [c, r] of b.cuts) labels.obstacle([cx(c) - 7, cy(r) - 7, cx(c) + 7, cy(r) + 7]);
     for (const l of b.links) for (const h of [l.a, l.b]) labels.hole(cx(h[0]), cy(h[1]));
     spec.items.forEach((it, i) => { for (const h of footprint(it, b.places[i]).leads) labels.hole(cx(h[0]), cy(h[1])); });
-    spec.items.forEach((it, i) => { if (it.shape !== 'pad') o.push(part(it, footprint(it, b.places[i]).leads, b.places[i], cx, cy, labels)); });
+    // A chip's value goes on it, unless a link runs underneath: then beside it.
+    const linked = new Set(b.links.flatMap(l => [l.a, l.b, ...linkBody(l)]).map(h => `${h[0]},${h[1]}`));
+    spec.items.forEach((it, i) => {
+      if (it.shape !== 'dip8') return;
+      const box = labels.obstacle(chipBox(b.places[i], cx, cy)), mid = (box[0] + box[2]) / 2;
+      if (footprint(it, b.places[i]).under!.some(h => linked.has(`${h[0]},${h[1]}`))) labels.add(it.value, [[mid, box[1] - 4, 'middle'], [mid, box[3] + 12, 'middle']]);
+      else labels.fixed(it.value, [mid, (box[1] + box[3]) / 2 + 4, 'middle']);
+    });
+    spec.items.forEach((it, i) => { if (it.shape !== 'pad' && it.shape !== 'dip8') o.push(part(it, footprint(it, b.places[i]).leads, b.places[i], cx, cy, labels)); });
     o.push(labels.render());
   }
 
@@ -142,12 +149,6 @@ class Labels {
 
 function part(it: SpecItem, leads: Hole[], pl: { dir: 'v' | 'h'; flip: boolean }, cx: C, cy: C, L: Labels): string {
   const value = it.value;
-  if (it.shape === 'dip8') {
-    const own = L.obstacle(chipBox(pl as never, cx, cy));
-    const mid = (own[0] + own[2]) / 2, my = (own[1] + own[3]) / 2;
-    L.fixed(value, [mid, my + 4, 'middle']);
-    return chip(it, pl as never, cx, cy, L);
-  }
   if (it.shape === 'to92') {
     // Three leads down a column; the flat face is on the left when the leads read top to bottom as the
     // pinout (flat face toward you, left to right), on the right when turned round.
@@ -214,10 +215,11 @@ function part(it: SpecItem, leads: Hole[], pl: { dir: 'v' | 'h'; flip: boolean }
 
 const chipBox = (pl: { x: number; y: number }, cx: C, cy: C): Box => [cx(pl.x) - 7, cy(pl.y) - 10, cx(pl.x + 3) + 7, cy(pl.y + 3) + 10];
 
-/** A DIP-8: the body with its notch, and (with labels) its pin numbers; the value is a label. */
+/** A DIP-8: the body with its notch, and (with labels) its pin numbers; the value is a label. Links may run
+ *  under it, so it's drawn before them, see-through. */
 function chip(it: SpecItem, pl: { x: number; y: number; flip: boolean }, cx: C, cy: C, labels: Labels | null): string {
   const { x, y } = pl, [x0, y0, x1, y1] = chipBox(pl, cx, cy);
-  const out = [`<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="2" fill="#444" fill-opacity="${labels ? 0.9 : 0.25}" stroke="#111" stroke-width="1.4"/>`];
+  const out = [`<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="2" fill="#444" fill-opacity="${labels ? 0.75 : 0.25}" stroke="#111" stroke-width="1.4"/>`];
   const ny = pl.flip ? y1 : y0, mid = (x0 + x1) / 2;
   out.push(`<path d="M ${mid - 5} ${ny} A 5 5 0 0 ${pl.flip ? 1 : 0} ${mid + 5} ${ny}" fill="#fff" stroke="#111"/>`);
   if (!labels) return out.join('');

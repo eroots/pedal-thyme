@@ -288,7 +288,8 @@ some for fewer, longer strips, and some for the fewest links.
 - **On the board:** Resistors, small caps and diodes lie flat, with at least one hole between their
   leads. Capacitors keep their leads close where they can, with a gap of one or two holes, as box and
   disc caps can't stretch. Electrolytics and LEDs stand up and may use neighbouring holes. Transistors
-  go down a column. Op-amps go in 8-pin chips, two to a dual package.
+  go down a column. Op-amps go in 8-pin chips, two to a dual package. Links may run under a chip
+  (flat under it or its socket), so the cuts under a chip may be staggered rather than in one line.
 - **Off the board:** Pots, switches, jacks and power get a pad at the end of a strip, labelled
   (e.g. **Drive 1**, **Tone 1 & 2**, **Ground, Volume 1**). Pads at the input end of the circuit
   (the input jack, usually the gain pot) go on the left, those at the output end (such as the volume

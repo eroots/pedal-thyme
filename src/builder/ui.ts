@@ -26,6 +26,7 @@ import type { DocHost } from './frontpanel';
 import { initFrontPanel } from './frontpanel';
 import { initSimPanel } from './simpanel';
 import { initSoundPanel } from './sound';
+import { initVeroPanel } from './veroui';
 import { termActive } from '../core/termination';
 import { initTrace, takeLegacyTrace, type Trace } from './trace';
 import { SWEEPABLE_KINDS, biasOf } from './sim';
@@ -75,7 +76,7 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
   const editor = new Editor(document.querySelector<SVGSVGElement>('#bCanvas')!, $('#bCanvasWrap'), active.state.doc, {
     change: (doc, committed) => {
       ex = extract(doc); renderErc(); sim.update(doc, ex, committed); panel.sync(doc); renderBias();
-      if (committed && !switching) { sound.invalidate(); files.changed(); }
+      if (committed && !switching) { sound.invalidate(); vero.invalidate(); files.changed(); }
       if (committed) { persist(); renderProps(); }
       updateToolbar();
       board?.changed(active.id);
@@ -101,6 +102,7 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
     const up = sim.upstream();
     return { ex: simEx(), doc: editor.doc, term: sim.activeTerm(), name: (document.querySelector<HTMLInputElement>('#bName')?.value || ''), wrap: up && !up.error ? up.wrap : undefined };
   });
+  const vero = initVeroPanel(() => ({ doc: editor.doc, ex, name: (document.querySelector<HTMLInputElement>('#bName')?.value || 'pedal') }));
   const panel = initFrontPanel($('#bKnobs'), editor);
   const trace = initTrace(editor, msg => { if (msg) $('#bHint').textContent = msg; else renderModes(editor.mode, null); }, t => {
     active.trace = t;
@@ -230,6 +232,7 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
       sim.apply(t.sim);
       trace.show(t.trace ?? null);
       sound.restore(t.sound ?? null);
+      vero.reset();
       editor.restoreState(t.state);
     } finally {
       switching = false;

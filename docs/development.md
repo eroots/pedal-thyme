@@ -29,6 +29,7 @@ the output.
 | `src/topologies/` | The Playground catalogue: each topology's parts, schematic (its netlist is extracted from the drawing), metrics and design solver |
 | `src/playground/` | Playground state, analysis, design search and UI |
 | `src/builder/` | Pedal Builder and Pedalboard: document operations, wire router, canvas editor, tabs, files and folder, trace overlay, simulation and sound panels |
+| `src/vero/` | Veroboard layouts: what goes on the board (`spec.ts`: footprints, pinouts, op-amp packages, pads), the board model and its independent checker (`board.ts`), the annealing layout generator (`generate.ts`, run in `vero.worker.ts`) and the drawing (`render.ts`) |
 | `src/ltspice/` | LTspice `.asc` import and export, and symbol pin tables generated from LTspice's library |
 | `src/audio/` | Test signals, spectrum and THD analysis, WAV export, render worker, rail-clipping checks, the NAM capture player and its library |
 | `src/ui/` | Shared UI pieces (Bode plot, oscilloscope, downloads, help), and `logo/`: the logo, the name and the tab icon as SVG |
@@ -42,6 +43,16 @@ the output.
 parts, pins and wires. `src/schematic/extract.ts` turns the drawing into a netlist (union-find over
 pins, wire endpoints and net labels) and runs the electrical rule check. Each part's library entry
 (`src/schematic/library.ts`) says which netlist elements it becomes.
+
+**Veroboard layouts** (`src/vero/`). `boardSpec` lists what the board must make: each part's footprint
+and the net of each lead (op-amps packed two to a dual DIP, with their implied supply pins), plus a pad
+per net that reaches an off-board part. `generateLayout` places the parts by simulated annealing on the
+hole grid: a candidate's copper follows from its leads (strips cut between leads of different nets),
+each net's pieces are joined by the shortest vertical links, and the score adds rule breaks, unjoined
+nets, links, cuts and board size (ground and supply preferring the bottom and top strips). Links are
+estimated for most of the run and routed for real near the end. `checkBoard` then works out the
+connectivity from scratch (strips, cuts, links) and compares it with the spec, so a layout is only
+called verified if every net is whole and no two nets touch.
 
 **Small-signal analysis** (`src/engine/mna.ts`). Modified nodal analysis at each frequency:
 - R, C and L, independent and controlled sources;

@@ -560,3 +560,17 @@ dialog.block-dlg::backdrop { background: rgba(0, 0, 0, .45); }
 dialog.block-dlg h2 { margin: 0 0 6px; font-size: 16px; }
 dialog.block-dlg .hint { margin: 0 0 12px; font-size: 12.5px; }
 .block-dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* Veroboard */
+.b-vero .plothead { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.b-vero .plothead h2 { margin: 0; }
+.b-vero .btnrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.b-vero progress { width: 140px; }
+.vero-view { overflow-x: auto; margin-top: 8px; }
+.vero-view svg { display: block; max-width: 100%; height: auto; border-radius: 6px; }
+.vero-info h3 { font-size: 13px; margin: 10px 0 4px; }
+.vero-info ul { margin: 0; padding-left: 18px; }
+.vero-info p { margin: 6px 0; }
+.vero-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 24px; }
+.vero-ok { color: var(--good, #2e9e44); font-weight: 600; }
+.vero-bad { color: var(--bad, #d33); font-weight: 600; }

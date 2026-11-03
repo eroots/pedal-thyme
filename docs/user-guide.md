@@ -24,6 +24,7 @@ Anywhere a value is typed, engineering notation works: `4.7k`, `4k7`, `22n`, `2n
   - [Files, tabs and the schematics folder](#files-tabs-and-the-schematics-folder)
   - [Response](#response)
   - [Sound](#sound)
+  - [Veroboard](#veroboard)
   - [Checks](#checks)
   - [LTspice](#ltspice)
 - [Pedalboard](#pedalboard)
@@ -260,6 +261,37 @@ A full time-domain simulation of the pedal, clipping included.
 
 If an op-amp's output reaches its supply rails, the readout warns you: that clipping comes from the
 op-amp, not the diodes.
+
+### Veroboard
+
+**Generate layout** lays the schematic out on stripboard, with the strips running left to right and
+the input on the left. It tries several arrangements at once and keeps the best one, aiming for
+23 × 23 holes or less (a 125B enclosure). Press **Try another** for a different arrangement.
+
+- **On the board:** Resistors, small caps and diodes lie flat, with at least one hole between their
+  leads. Electrolytics and LEDs stand up and may use neighbouring holes. Transistors go down a column.
+  Op-amps go in 8-pin chips, two to a dual package.
+- **Off the board:** Pots, switches, jacks and power get a pad at the end of a strip, labelled
+  (e.g. **Drive 1**, **Tone 1 & 2**, **Ground, Volume 1**). Ground and 9V are on the bottom and top
+  strips. Connections between off-board parts alone (such as **Volume 2 → Output**) are listed
+  separately.
+- **Verified:** The layout is checked from scratch: what the copper, cuts and links connect is
+  compared with the schematic, net by net. A green ✓ means every connection is made and no two nets
+  touch. The op-amps' supply pins (implied in the schematic) are included. A layout that doesn't
+  verify says what's wrong; don't build it.
+- **Check the pinouts:** Each transistor's pins are labelled on the board (E/B/C, S/G/D), and the list
+  gives each pinout as read with the flat face toward you. Check them against your parts' datasheets:
+  pinouts vary between makers. Chips are numbered from pin 1 at the notch.
+- **Electrolytics:** The + lead is marked, from the DC voltages across the cap.
+- **Cuts and links only** shows just the strips, cuts and links, for preparing the board. Holes are
+  named by row letter and column number, as seen from the component side; turned over to cut, the
+  columns run the other way.
+- **Download SVG** saves the layout at true size (holes 0.1" apart when printed at 100%), and
+  **Download PNG** saves a picture.
+
+A schematic with an ideal unity buffer can't be laid out: replace it with a real buffer stage. An
+ideal supply other than the main one (such as a 4.5 V VREF supply) gets a pad, with a warning that the
+pedal must make that voltage itself.
 
 ### Checks
 

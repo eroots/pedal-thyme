@@ -305,6 +305,19 @@
       </div>
       <p class="hint" id="sdMsg">Pick a signal and press Render.</p>
     </section>
+    <section class="card b-vero" id="bVero">
+      <div class="plothead"><h2>Veroboard</h2><span class="hint">A stripboard layout of this schematic, checked connection by connection against it.</span></div>
+      <div class="btnrow">
+        <button id="vGen" class="primary">Generate layout</button>
+        <button id="vAgain" hidden title="Another try: a different arrangement">Try another</button>
+        <label class="chk" title="Just the strips, cuts and links (for cutting the board)"><input type="checkbox" id="vCutsOnly"> Cuts and links only</label>
+        <span id="vDownloads" hidden><button id="vSvg" title="At true size: holes 0.1 inch apart when printed at 100 %">Download SVG</button> <button id="vPng">Download PNG</button></span>
+        <progress id="vProg" max="1" hidden></progress>
+      </div>
+      <p class="hint" id="vMsg">Lays the schematic out on stripboard and checks every connection against it.</p>
+      <div class="vero-view" id="vView"></div>
+      <div class="vero-info" id="vInfo"></div>
+    </section>
   </div>
   <aside class="b-side">
     <section class="card b-panel"><h2>Front panel</h2><div id="bKnobs"></div></section>

@@ -1,0 +1,19 @@
+// Generates one veroboard layout off the main thread (one seed per worker; the panel runs several).
+import { generateLayout, type GenerateResult } from './generate';
+import type { BoardSpec } from './spec';
+
+export interface VeroRequest { spec: BoardSpec; seed: number }
+export type VeroMessage =
+  | { type: 'progress'; fraction: number }
+  | { type: 'done'; result: GenerateResult }
+  | { type: 'error'; message: string };
+
+self.onmessage = (e: MessageEvent<VeroRequest>) => {
+  const post = (m: VeroMessage) => (self as unknown as Worker).postMessage(m);
+  try {
+    const result = generateLayout(e.data.spec, { seed: e.data.seed, runs: 1, onProgress: fraction => post({ type: 'progress', fraction }) });
+    post({ type: 'done', result });
+  } catch (err) {
+    post({ type: 'error', message: (err as Error).message || String(err) });
+  }
+};

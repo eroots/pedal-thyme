@@ -16,6 +16,9 @@ This project largely reflects the way I use simulation software. As such I can't
   - The sound itself, clipping included. Render a sine, a plucked note, a chord or your own DI
     recording, then look at the waveform and harmonics and listen to it against bypass. You can also
     play it through a Neural Amp Modeler capture of an amp.
+
+  Then lay it out on veroboard with one click: the layout is checked against the schematic,
+  connection by connection, and labels each transistor's pinout for you to check.
 - **Pedalboard:** Chain pedals in order, switch them on and off, and see and hear the whole board,
   including how each pedal loads the next.
 

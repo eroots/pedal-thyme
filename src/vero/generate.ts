@@ -1,0 +1,346 @@
+// Veroboard layout generator. Parts are placed by simulated annealing on the hole grid: each candidate is
+// scored by working out its copper (strips cut between leads of different nets), joining each net's
+// pieces with wire links (shortest first), and adding up what's wrong (hard rules), what couldn't be
+// linked, the links and cuts, and the board size. Several seeded runs keep the best; the result is then
+// checked from scratch against the spec by `checkBoard`.
+import { checkBoard, cutsFor, type Board, type CheckResult, type Hole, type Link, type Placement } from './board';
+import type { BoardSpec } from './spec';
+
+export interface GenerateOptions {
+  /** Different seeds give different layouts. */
+  seed?: number;
+  /** Annealing steps per run, and runs. */
+  steps?: number;
+  runs?: number;
+  /** Weight of keeping ground and supply on the bottom and top strips (tuning). */
+  rail?: number;
+  /** Size to stay within (holes). */
+  maxCols?: number;
+  maxRows?: number;
+  onProgress?: (fraction: number) => void;
+}
+
+export interface GenerateResult { board: Board; check: CheckResult; cost: number; hard: number; unlinked: number }
+
+// The grid the annealer works on: big enough for any position it tries, with an offset for negatives.
+const G = 72, O = 24;
+const idx = (x: number, y: number) => (y + O) * G + (x + O);
+
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// Cost weights.
+const HARD = 1000, UNLINKED = 1500, LINK = 30, LINK_LEN = 4, CUT = 2, SIZE = 8, OVER = 150;
+/** A ground lead off the bottom strip, or a supply lead off the top one (the usual layout). */
+const RAIL = 3;
+
+interface Eval { cost: number; hard: number; unlinked: number; links: Link[]; x0: number; x1: number; y0: number; y1: number }
+
+export function generateLayout(spec: BoardSpec, opt: GenerateOptions = {}): GenerateResult {
+  const items = spec.items, n = items.length;
+  const railW = opt.rail ?? RAIL;
+  const maxCols = opt.maxCols ?? 23, maxRows = opt.maxRows ?? 23;
+  const nets = new Map<string, number>();
+  const netOf = items.map(it => it.pins.map(p => { if (!nets.has(p.net)) nets.set(p.net, nets.size); return nets.get(p.net)!; }));
+  const netNames = [...nets.keys()];
+  const shape = items.map(it => it.shape);
+  const isPad = shape.map(s => s === 'pad');
+  const gnd = spec.ground !== undefined ? nets.get(spec.ground)! : -1, sup = spec.supply !== undefined ? nets.get(spec.supply)! : -1;
+  // The ground and supply pads sit on the bottom and top strips.
+  const railPad = items.map((it, i) => (isPad[i] ? (netOf[i][0] === gnd ? 1 : netOf[i][0] === sup ? -1 : 0) : 0));
+
+  // Scratch for evaluation.
+  const stamp = new Int32Array(G * G), what = new Int32Array(G * G); // what: net + 1 for a lead, −1 for a body
+  let gen = 0;
+
+  // State: per item x, y, dir (0 v, 1 h), span, flip. Pads use x as the side (0 left, 1 right).
+  const X = new Int32Array(n), Y = new Int32Array(n), D = new Uint8Array(n), S = new Int32Array(n), F = new Uint8Array(n);
+
+  const lx: number[] = [], ly: number[] = [], ln: number[] = [];
+  const rowLeads = new Map<number, { x: number; net: number }[]>();
+
+  function evaluate(route: boolean, withLinks = false): Eval {
+    gen++;
+    let hard = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    lx.length = 0; ly.length = 0; ln.length = 0;
+    const lead = (x: number, y: number, net: number) => { lx.push(x); ly.push(y); ln.push(net); };
+    const bodies: number[] = [];
+    for (let i = 0; i < n; i++) {
+      if (isPad[i]) continue;
+      const x = X[i], y = Y[i], nets_ = netOf[i];
+      switch (shape[i]) {
+        case 'to92':
+          for (let k = 0; k < 3; k++) lead(x, y + k, nets_[F[i] ? 2 - k : k]);
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 2);
+          break;
+        case 'dip8':
+          for (let p = 0; p < 8; p++) {
+            const left = p < 4, k = left ? p : 7 - p;
+            if (F[i]) lead(left ? x + 3 : x, y + 3 - k, nets_[p]); else lead(left ? x : x + 3, y + k, nets_[p]);
+          }
+          for (let k = 0; k < 4; k++) bodies.push(x + 1, y + k, x + 2, y + k);
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x + 3); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 3);
+          break;
+        default: {
+          const s = S[i], v = D[i] === 0, ex = v ? x : x + s, ey = v ? y + s : y;
+          const a = F[i] ? 1 : 0;
+          lead(x, y, nets_[a]); lead(ex, ey, nets_[1 - a]);
+          for (let k = 1; k < s; k++) bodies.push(v ? x : x + k, v ? y + k : y);
+          x0 = Math.min(x0, x); x1 = Math.max(x1, ex); y0 = Math.min(y0, y); y1 = Math.max(y1, ey);
+        }
+      }
+    }
+    if (!isFinite(x0)) { x0 = 0; x1 = 0; y0 = 0; y1 = 0; }
+    // Ground and supply leads belong on the bottom and top strips.
+    let offRail = 0;
+    for (let j = 0; j < lx.length; j++) if ((ln[j] === gnd && ly[j] !== y1) || (ln[j] === sup && ly[j] !== y0)) offRail++;
+    // Pads at the ends of the strips: one column beyond the parts on their side.
+    let padL = false, padR = false;
+    for (let i = 0; i < n; i++) {
+      if (!isPad[i]) continue;
+      if (railPad[i]) Y[i] = railPad[i] > 0 ? y1 : y0;
+      const right = X[i] === 1, x = right ? x1 + 1 : x0 - 1;
+      if (right) padR = true; else padL = true;
+      lead(x, Y[i], netOf[i][0]);
+      y0 = Math.min(y0, Y[i]); y1 = Math.max(y1, Y[i]);
+    }
+    const bx0 = padL ? x0 - 1 : x0, bx1 = padR ? x1 + 1 : x1;
+
+    // Claims: leads, then bodies.
+    for (let j = 0; j < lx.length; j++) {
+      const h = idx(lx[j], ly[j]);
+      if (h < 0 || h >= G * G) { hard += 5; continue; }
+      if (stamp[h] === gen) hard++; else { stamp[h] = gen; what[h] = ln[j] + 1; }
+    }
+    for (let j = 0; j < bodies.length; j += 2) {
+      const h = idx(bodies[j], bodies[j + 1]);
+      if (h < 0 || h >= G * G) { hard += 5; continue; }
+      if (stamp[h] === gen) hard++; else { stamp[h] = gen; what[h] = -1; }
+    }
+
+    // Strips: leads by row, in order; neighbours of different nets need a hole between them to cut.
+    rowLeads.clear();
+    for (let j = 0; j < lx.length; j++) {
+      let r = rowLeads.get(ly[j]);
+      if (!r) { r = []; rowLeads.set(ly[j], r); }
+      r.push({ x: lx[j], net: ln[j] });
+    }
+    let cuts = 0;
+    // Pieces of copper: per row, runs of one net's leads.
+    const frags: { net: number; row: number }[] = [];
+    const fragAt = new Map<number, Int32Array>(); // row → fragment index per lead (sorted order)
+    for (const [row, r] of rowLeads) {
+      r.sort((a, b) => a.x - b.x);
+      const fa = new Int32Array(r.length);
+      for (let j = 0; j < r.length; j++) {
+        if (j > 0 && r[j].net === r[j - 1].net) { fa[j] = fa[j - 1]; continue; }
+        if (j > 0) { cuts++; if (r[j].x - r[j - 1].x < 2) hard++; }
+        fa[j] = frags.length; frags.push({ net: r[j].net, row });
+      }
+      fragAt.set(row, fa);
+    }
+
+    // Join each net's pieces with links, shortest first.
+    const parent = new Int32Array(frags.length).map((_, i) => i);
+    const find = (a: number): number => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+    const count = new Map<number, number>();
+    for (const f of frags) count.set(f.net, (count.get(f.net) ?? 0) + 1);
+    let need = 0;
+    for (const c of count.values()) need += c - 1;
+    const links: Link[] = [];
+    let linkLen = 0, placed = 0;
+    if (!route) {
+      // Quick estimate while annealing: every piece to join costs a link.
+      placed = need; need = 0;
+    } else if (need > 0) {
+      // Which piece of `net` a new lead at (x, row) would join, or −1 (taken hole, too close to another
+      // net's lead, or no piece of that net to join).
+      const joins = (x: number, row: number, net: number): number => {
+        const h = idx(x, row);
+        if (stamp[h] === gen) return -1;
+        const r = rowLeads.get(row);
+        if (!r) return -1;
+        let lo = 0, hi = r.length;
+        while (lo < hi) { const m = (lo + hi) >> 1; if (r[m].x < x) lo = m + 1; else hi = m; }
+        const L = lo - 1, R = lo, fa = fragAt.get(row)!;
+        let f = -1;
+        if (L >= 0) { if (r[L].net === net) f = fa[L]; else if (x - r[L].x < 2) return -1; }
+        if (R < r.length) { if (r[R].net === net) f = fa[R]; else if (r[R].x - x < 2) return -1; }
+        return f;
+      };
+      // Every possible link: in each column, between consecutive holes where a lead would join a piece
+      // of the same net (with nothing in the way). A hole can only join the copper either side of it.
+      const cands: number[][] = []; // [len, x, ra, rb, net, fa, fb]
+      const lastRow = new Int32Array(nets.size), lastFrag = new Int32Array(nets.size), lastEpoch = new Int32Array(nets.size).fill(-1);
+      let epoch = 0;
+      for (let x = bx0; x <= bx1; x++) {
+        epoch++;
+        for (let row = y0; row <= y1; row++) {
+          if (stamp[idx(x, row)] === gen) { epoch++; continue; } // a link can't pass over a lead or a body
+          const r = rowLeads.get(row);
+          if (!r) continue;
+          let lo = 0, hi = r.length;
+          while (lo < hi) { const m = (lo + hi) >> 1; if (r[m].x < x) lo = m + 1; else hi = m; }
+          const L = lo - 1, R = lo, fa = fragAt.get(row)!;
+          const opts: number[] = [];
+          if (L >= 0 && R < r.length && r[L].net === r[R].net) opts.push(L);
+          else {
+            if (L >= 0 && (R >= r.length || r[R].x - x >= 2)) opts.push(L);
+            if (R < r.length && (L < 0 || x - r[L].x >= 2)) opts.push(R);
+          }
+          for (const o of opts) {
+            const net = r[o].net, f = fa[o];
+            if ((count.get(net) ?? 0) < 2) continue;
+            if (lastEpoch[net] === epoch && lastFrag[net] !== f) cands.push([row - lastRow[net], x, lastRow[net], row, net, lastFrag[net], f]);
+            lastEpoch[net] = epoch; lastRow[net] = row; lastFrag[net] = f;
+          }
+        }
+      }
+      cands.sort((a, b) => a[0] - b[0]);
+      for (const [len, x, ra, rb, net, fa0, fb0] of cands) {
+        if (need === 0) break;
+        if (find(fa0) === find(fb0)) continue;
+        let clear = true;
+        for (let row = ra; row <= rb && clear; row++) if (stamp[idx(x, row)] === gen) clear = false;
+        if (!clear) continue;
+        // Earlier links may have changed these strips: the ends must still join the same pieces.
+        const ja = joins(x, ra, net), jb = joins(x, rb, net);
+        if (ja < 0 || jb < 0 || find(ja) !== find(fa0) || find(jb) !== find(fb0)) continue;
+        parent[find(fa0)] = find(fb0);
+        for (let row = ra; row <= rb; row++) { const h = idx(x, row); stamp[h] = gen; what[h] = row === ra || row === rb ? net + 1 : -1; }
+        // The ends are leads of the net now: add them to their strips.
+        for (const row of [ra, rb]) {
+          const r = rowLeads.get(row)!, fa = fragAt.get(row)!, f = row === ra ? ja : jb;
+          let at = 0;
+          while (at < r.length && r[at].x < x) at++;
+          r.splice(at, 0, { x, net });
+          const nf = new Int32Array(r.length);
+          nf.set(fa.subarray(0, at), 0); nf[at] = f; nf.set(fa.subarray(at), at + 1);
+          fragAt.set(row, nf);
+        }
+        need--; placed++; linkLen += len;
+        if (withLinks) links.push({ net: netNames[net], a: [x, ra], b: [x, rb] });
+      }
+    }
+    const W = bx1 - bx0 + 1, H = y1 - y0 + 1;
+    const cost = HARD * hard + UNLINKED * need + LINK * placed + LINK_LEN * linkLen + CUT * cuts
+      + railW * offRail + SIZE * (W + H) + OVER * (Math.max(0, W - maxCols) + Math.max(0, H - maxRows));
+    return { cost, hard, unlinked: need, links, x0: bx0, x1: bx1, y0, y1 };
+
+  }
+
+  // A rough first placement: parts in a grid, in their spec order; pads down the sides.
+  const rand = rng(opt.seed ?? 1);
+  function init(): void {
+    // The chips first, in the middle; the other parts around them.
+    const others = items.map((_, i) => i).filter(i => !isPad[i] && shape[i] !== 'dip8'), chips = items.map((_, i) => i).filter(i => shape[i] === 'dip8');
+    const parts = [...others.slice(0, others.length >> 1), ...chips, ...others.slice(others.length >> 1)];
+    const cols = Math.ceil(Math.sqrt(parts.length * 1.2));
+    parts.forEach((i, k) => {
+      X[i] = (k % cols) * 4; Y[i] = Math.floor(k / cols) * 5;
+      D[i] = 0; S[i] = shape[i] === 'standing' ? 1 : 2; F[i] = 0;
+    });
+    let l = 0, r = 0;
+    items.forEach((it, i) => {
+      if (!isPad[i]) return;
+      const right = it.side === 'right' || (!it.side && rand() < 0.5);
+      X[i] = right ? 1 : 0; Y[i] = right ? r++ * 2 : l++ * 2;
+    });
+  }
+
+  // Where pin k of part i is, relative to the part's x, y (pads: none, they sit at the board's edge).
+  const offset = (i: number, k: number): [number, number] => {
+    switch (shape[i]) {
+      case 'to92': return [0, F[i] ? 2 - k : k];
+      case 'dip8': { const left = k < 4, kk = left ? k : 7 - k; return F[i] ? [left ? 3 : 0, 3 - kk] : [left ? 0 : 3, kk]; }
+      default: return k === (F[i] ? 1 : 0) ? [0, 0] : D[i] === 0 ? [0, S[i]] : [S[i], 0];
+    }
+  };
+  // Every pin on each net, to move a part's lead next to another lead of the same net.
+  const netPins: [number, number][][] = [...nets.keys()].map(() => []);
+  items.forEach((it, i) => it.pins.forEach((_, k) => netPins[netOf[i][k]].push([i, k])));
+  const pinAt = (j: number, k: number, e: Eval): [number, number] => {
+    if (isPad[j]) return [X[j] === 1 ? e.x1 : e.x0, Y[j]];
+    const [dx, dy] = offset(j, k);
+    return [X[j] + dx, Y[j] + dy];
+  };
+  /** Another pin on the same net as pin k of part i, or null. */
+  const partner = (i: number, k: number): [number, number] | null => {
+    const others = netPins[netOf[i][k]].filter(([j]) => j !== i);
+    return others.length ? others[Math.floor(rand() * others.length)] : null;
+  };
+
+  const runs = opt.runs ?? 3, steps = opt.steps ?? 2500 * n;
+  let best: { cost: number; state: Int32Array[]; eval: Eval } | null = null;
+  const snapshot = () => [Int32Array.from(X), Int32Array.from(Y), Int32Array.from(D), Int32Array.from(S), Int32Array.from(F)];
+  const restore = (s: Int32Array[]) => { X.set(s[0]); Y.set(s[1]); D.set(s[2]); S.set(s[3]); F.set(s[4]); };
+
+  for (let run = 0; run < runs; run++) {
+    init();
+    // Most steps score links by estimate; the last part routes them for real.
+    let routed = false, cur = evaluate(false), T = 60;
+    const T1 = 0.3, decay = Math.pow(T1 / T, 1 / steps);
+    for (let step = 0; step < steps; step++, T *= decay) {
+      if (!routed && step >= steps * 0.5) { routed = true; cur = evaluate(true); }
+      const i = Math.floor(rand() * n);
+      const old = [X[i], Y[i], D[i], S[i], F[i]];
+      let j = -1, oldJ: number[] = [];
+      const mv = rand();
+      if (isPad[i]) {
+        const p = mv < 0.4 ? partner(i, 0) : null;
+        if (p) Y[i] = pinAt(p[0], p[1], cur)[1]; // onto a strip its net is on
+        else if (mv < 0.7) Y[i] += rand() < 0.5 ? -1 : 1;
+        else if (mv < 0.85 && !items[i].side) X[i] = 1 - X[i];
+        else Y[i] = Math.floor(cur.y0 + rand() * (cur.y1 - cur.y0 + 1));
+      } else if (mv < 0.35) {
+        // A lead onto a strip beside another lead of its net.
+        const k = Math.floor(rand() * items[i].pins.length), p = partner(i, k);
+        if (p) {
+          if ((shape[i] === 'axial' || shape[i] === 'standing') && rand() < 0.3) { D[i] = rand() < 0.7 ? 0 : 1; F[i] = rand() < 0.5 ? 1 : 0; }
+          if (shape[i] !== 'axial' && shape[i] !== 'standing' && rand() < 0.3) F[i] = 1 - F[i];
+          const [px, py] = pinAt(p[0], p[1], cur), d = (rand() < 0.5 ? -1 : 1) * (1 + Math.floor(rand() * 3)), [ox, oy] = offset(i, k);
+          X[i] = px + d - ox; Y[i] = py - oy;
+        } else { X[i] += rand() < 0.5 ? -1 : 1; }
+      } else if (mv < 0.55) {
+        X[i] += Math.round((rand() - 0.5) * 4); Y[i] += Math.round((rand() - 0.5) * 4);
+      } else if (mv < 0.65) {
+        X[i] = Math.floor(cur.x0 - 1 + rand() * (cur.x1 - cur.x0 + 3)); Y[i] = Math.floor(cur.y0 - 1 + rand() * (cur.y1 - cur.y0 + 3));
+      } else if (mv < 0.85) {
+        if (shape[i] === 'axial' || shape[i] === 'standing') {
+          const r = rand();
+          if (r < 0.35) D[i] = 1 - D[i];
+          else if (r < 0.7) S[i] = Math.max(shape[i] === 'standing' ? 1 : 2, Math.min(5, S[i] + (rand() < 0.5 ? -1 : 1)));
+          else F[i] = 1 - F[i];
+        } else F[i] = 1 - F[i];
+      } else {
+        // Swap with another part.
+        j = Math.floor(rand() * n);
+        if (j === i || isPad[j]) { j = -1; X[i] += rand() < 0.5 ? -1 : 1; }
+        else { oldJ = [X[j], Y[j]]; X[i] = oldJ[0]; Y[i] = oldJ[1]; X[j] = old[0]; Y[j] = old[1]; }
+      }
+      const next = evaluate(routed);
+      if (next.cost <= cur.cost || rand() < Math.exp((cur.cost - next.cost) / T)) cur = next;
+      else {
+        X[i] = old[0]; Y[i] = old[1]; D[i] = old[2]; S[i] = old[3]; F[i] = old[4];
+        if (j >= 0) { X[j] = oldJ[0]; Y[j] = oldJ[1]; }
+      }
+      if (opt.onProgress && step % 2000 === 0) opt.onProgress((run + step / steps) / runs);
+    }
+    cur = evaluate(true);
+    if (!best || cur.cost < best.cost) best = { cost: cur.cost, state: snapshot(), eval: cur };
+  }
+
+  restore(best!.state);
+  const ev = evaluate(true, true);
+  // Shift to the board's own coordinates (top-left hole 0, 0).
+  const places: Placement[] = items.map((it, i): Placement => {
+    const x = isPad[i] ? (X[i] === 1 ? ev.x1 : ev.x0) : X[i];
+    return { x: x - ev.x0, y: Y[i] - ev.y0, dir: D[i] === 1 ? 'h' : 'v', span: S[i], flip: F[i] === 1 };
+  });
+  const shift = (h: Hole): Hole => [h[0] - ev.x0, h[1] - ev.y0];
+  const board: Board = { cols: ev.x1 - ev.x0 + 1, rows: ev.y1 - ev.y0 + 1, places, links: ev.links.map(l => ({ net: l.net, a: shift(l.a), b: shift(l.b) })), cuts: [] };
+  board.cuts = cutsFor(spec, board);
+  return { board, check: checkBoard(spec, board), cost: ev.cost, hard: ev.hard, unlinked: ev.unlinked };
+}

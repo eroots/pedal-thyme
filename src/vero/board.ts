@@ -102,6 +102,17 @@ export interface CheckResult {
 const k = (h: Hole) => `${h[0]},${h[1]}`;
 const label = (spec: BoardSpec, l: Lead) => (l.item >= 0 ? `${spec.items[l.item].ref}${spec.items[l.item].pins.length > 2 ? ` pin ${spec.items[l.item].pins[l.pin].label ?? l.pin + 1}` : ''}` : 'a link');
 
+/** Which piece of copper a hole is on: strips conduct between holes unless cut, links join their ends. */
+export function conductors(b: Pick<Board, 'cols' | 'rows' | 'links' | 'cuts'>): (h: Hole) => string {
+  const parent = new Map<string, string>();
+  const find = (a: string): string => { let p = parent.get(a) ?? a; if (p !== a) { p = find(p); parent.set(a, p); } return p; };
+  const union = (a: string, c: string) => { const ra = find(a), rc = find(c); if (ra !== rc) parent.set(ra, rc); };
+  const cut = new Set(b.cuts.map(k));
+  for (let y = 0; y < b.rows; y++) for (let x = 0; x + 1 < b.cols; x++) if (!cut.has(k([x, y])) && !cut.has(k([x + 1, y]))) union(k([x, y]), k([x + 1, y]));
+  for (const l of b.links) union(k(l.a), k(l.b));
+  return h => find(k(h));
+}
+
 /**
  * What the copper connects, from scratch: strips conduct between holes unless cut, links join their ends.
  * Then each spec net's leads must all be on one conductor, different nets on different ones, and no two
@@ -109,12 +120,7 @@ const label = (spec: BoardSpec, l: Lead) => (l.item >= 0 ? `${spec.items[l.item]
  */
 export function checkBoard(spec: BoardSpec, b: Board): CheckResult {
   const problems: string[] = [];
-  const parent = new Map<string, string>();
-  const find = (a: string): string => { let p = parent.get(a) ?? a; if (p !== a) { p = find(p); parent.set(a, p); } return p; };
-  const union = (a: string, c: string) => { const ra = find(a), rc = find(c); if (ra !== rc) parent.set(ra, rc); };
-  const cut = new Set(b.cuts.map(k));
-  for (let y = 0; y < b.rows; y++) for (let x = 0; x + 1 < b.cols; x++) if (!cut.has(k([x, y])) && !cut.has(k([x + 1, y]))) union(k([x, y]), k([x + 1, y]));
-  for (const l of b.links) union(k(l.a), k(l.b));
+  const root = conductors(b), cut = new Set(b.cuts.map(k));
 
   const leads = leadsOf(spec, b), taken = new Map<string, string>();
   for (const l of leads) {
@@ -152,7 +158,7 @@ export function checkBoard(spec: BoardSpec, b: Board): CheckResult {
   for (const l of leads) byNet.set(l.net, [...(byNet.get(l.net) ?? []), l]);
   const owner = new Map<string, string>();
   for (const [net, ls] of byNet) {
-    const roots = new Set(ls.map(l => find(k(l.at))));
+    const roots = new Set(ls.map(l => root(l.at)));
     if (roots.size > 1) problems.push(`${netName(spec, net)} is split: ${ls.filter(l => l.item >= 0).map(l => label(spec, l)).join(', ')} aren't all connected.`);
     for (const r of roots) {
       if (owner.has(r) && owner.get(r) !== net) problems.push(`${netName(spec, net)} and ${netName(spec, owner.get(r)!)} are shorted together.`);

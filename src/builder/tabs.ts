@@ -3,6 +3,7 @@
 // open tabs) survives reloads: drawings and settings in localStorage, trace pictures and file handles
 // (too big, or not storable as JSON) in IndexedDB, keyed by tab id.
 import type { Schematic } from '../schematic/types';
+import { sanitizeLayouts, type SavedLayouts } from '../vero/saved';
 import { emptyDoc } from './doc';
 import { sanitizeSchematic } from '../schematic/sanitize';
 import type { EditorState, View } from './editor';
@@ -24,6 +25,8 @@ export interface Tab {
   trace?: Trace | null;
   file?: FileSystemFileHandle | null;
   sound?: SoundState | null;
+  /** Veroboard layouts found for this schematic. */
+  vero?: SavedLayouts | null;
   /** Zoom to fit when first shown (no saved view). */
   needsFit?: boolean;
   /** Carried over from the pre-tabs single-document storage. */
@@ -65,7 +68,7 @@ export function loadSession(defaultSim: ProjectSim): Session {
       const tabs: Tab[] = s.tabs.filter((t: { doc?: unknown }) => safe(t.doc)).map((t: Record<string, unknown>) => ({
         id: String(t.id || newTabId()), name: String(t.name ?? ''), dirty: !!t.dirty, compare: String(t.compare ?? ''), input: String(t.input ?? ''),
         state: { doc: safe(t.doc)!, view: (t.view as View) ?? { ...DEFAULT_VIEW }, undo: [], redo: [] },
-        sim: (t.sim as ProjectSim) ?? defaultSim, needsFit: !t.view,
+        sim: (t.sim as ProjectSim) ?? defaultSim, needsFit: !t.view, vero: sanitizeLayouts(t.vero),
       }));
       if (tabs.length) return { active: tabs.some(t => t.id === s.active) ? s.active : tabs[0].id, tabs };
     }
@@ -88,7 +91,7 @@ export function loadSession(defaultSim: ProjectSim): Session {
 export function saveSession(s: Session): void {
   const data = {
     active: s.active,
-    tabs: s.tabs.map(t => ({ id: t.id, name: t.name, dirty: t.dirty, compare: t.compare, input: t.input, doc: t.state.doc, view: t.state.view, sim: t.sim })),
+    tabs: s.tabs.map(t => ({ id: t.id, name: t.name, dirty: t.dirty, compare: t.compare, input: t.input, doc: t.state.doc, view: t.state.view, sim: t.sim, ...(t.vero ? { vero: t.vero } : {}) })),
   };
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify(data));

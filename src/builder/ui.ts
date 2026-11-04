@@ -102,7 +102,12 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
     const up = sim.upstream();
     return { ex: simEx(), doc: editor.doc, term: sim.activeTerm(), name: (document.querySelector<HTMLInputElement>('#bName')?.value || ''), wrap: up && !up.error ? up.wrap : undefined };
   });
-  const vero = initVeroPanel(() => ({ doc: editor.doc, ex, name: (document.querySelector<HTMLInputElement>('#bName')?.value || 'pedal') }));
+  const vero = initVeroPanel(() => ({ doc: editor.doc, ex, name: (document.querySelector<HTMLInputElement>('#bName')?.value || 'pedal') }), (l, edited) => {
+    active.vero = l;
+    if (edited) files.changed();
+    persist();
+  });
+  vero.load(active.vero ?? null);
   const panel = initFrontPanel($('#bKnobs'), editor);
   const trace = initTrace(editor, msg => { if (msg) $('#bHint').textContent = msg; else renderModes(editor.mode, null); }, t => {
     active.trace = t;
@@ -121,8 +126,11 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
       }
       syncActive();
       if (!isBlank({ ...active, file: active.file ?? null })) addTab();
+      else host.setLayouts(null);
       return true;
     },
+    layouts: () => active.vero ?? null,
+    setLayouts: l => { active.vero = l; vero.load(l); persistSoon(); },
     openBoard: async (text, handle) => {
       try { await board!.open(text, handle); } catch (err) { alert(`Couldn’t open the pedalboard: ${(err as Error).message}`); }
     },
@@ -232,8 +240,8 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
       sim.apply(t.sim);
       trace.show(t.trace ?? null);
       sound.restore(t.sound ?? null);
-      vero.reset();
       editor.restoreState(t.state);
+      vero.load(t.vero ?? null);
     } finally {
       switching = false;
     }
@@ -832,6 +840,7 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
       t.name = project.name;
       t.file = handle;
       t.trace = project.trace ?? null;
+      t.vero = project.vero ?? null;
       if (project.view) { t.state.view = project.view; t.needsFit = false; }
       tabs.push(t);
       if (handle) void idbSet(fileKey(t.id), handle);
@@ -842,7 +851,7 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
     pedalFile: id => {
       const t = tabs.find(x => x.id === id)!;
       const sims = t === active ? sim.settings() : t.sim;
-      return { file: fileOf(t)?.name ?? null, project: makeProject(nameOf(t), docOf(t), sims, t === active ? editor.getView() : t.state.view) };
+      return { file: fileOf(t)?.name ?? null, project: makeProject(nameOf(t), docOf(t), sims, t === active ? editor.getView() : t.state.view, null, t.vero) };
     },
     folder: files.folder,
   }, nav.showBoard);

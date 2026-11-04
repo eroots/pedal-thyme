@@ -9,6 +9,7 @@ import { extract } from '../schematic/extract';
 import { PARTS } from '../schematic/library';
 import { renderSchematic } from '../schematic/render';
 import type { SchPart, Schematic } from '../schematic/types';
+import { sanitizeLayouts, type SavedLayouts } from '../vero/saved';
 import { isTrace, type Trace } from './trace';
 
 export const PROJECT_KIND = 'pedal-filter-lab/builder-project';
@@ -38,10 +39,12 @@ export interface Project {
   view?: { x: number; y: number; zoom: number };
   /** Trace picture shown under the drawing, if any. */
   trace?: Trace;
+  /** Veroboard layouts found for this schematic, if any. */
+  vero?: SavedLayouts;
 }
 
-export function makeProject(name: string, schematic: Schematic, sim?: ProjectSim, view?: Project['view'], trace?: Trace | null): Project {
-  return { kind: PROJECT_KIND, version: 1, name: name || 'Untitled pedal', saved: new Date().toISOString(), schematic, sim, view, ...(trace ? { trace } : {}) };
+export function makeProject(name: string, schematic: Schematic, sim?: ProjectSim, view?: Project['view'], trace?: Trace | null, vero?: SavedLayouts | null): Project {
+  return { kind: PROJECT_KIND, version: 1, name: name || 'Untitled pedal', saved: new Date().toISOString(), schematic, sim, view, ...(trace ? { trace } : {}), ...(vero ? { vero } : {}) };
 }
 
 /** Parse a project file. Accepts a bare schematic too (e.g. hand-written JSON). Throws a readable error. */
@@ -59,7 +62,7 @@ export function parseProject(text: string): Project {
   const sim = d.sim && typeof d.sim === 'object' && d.sim.term && typeof d.sim.term === 'object' ? d.sim : undefined;
   return {
     kind: PROJECT_KIND, version: 1, name: typeof d.name === 'string' ? d.name : 'Untitled pedal', saved: String(d.saved ?? ''),
-    schematic, sim, view, trace: isTrace(d.trace) ? d.trace : undefined,
+    schematic, sim, view, trace: isTrace(d.trace) ? d.trace : undefined, vero: sanitizeLayouts(d.vero) ?? undefined,
   };
 }
 

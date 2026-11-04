@@ -277,7 +277,15 @@ some for fewer, longer strips, and some for the fewest links.
 
 - **Choose a layout:** Up to three verified layouts are offered, best all round first. Each is tagged
   with what it does best (**smallest**, **fewest strips**, **fewest links**). Click one to show it.
-  **Try more** searches again and keeps the layouts already found, so the choices can only get better.
+- **Layouts stay with the schematic:** Verified layouts and your choice are saved in the `.pfl.json`
+  when you save, and in the browser with the open tabs, so they come back as they were. They aren't
+  searched for again.
+- **Try more** searches again, carrying on from where the last search stopped, and offers the best of
+  old and new. The layout you chose stays among the choices and stays on show until you click another.
+- **If the schematic changes:** Layouts are checked against the schematic on loading and after every
+  edit. Moving parts around the drawing or changing a value keeps them, and a new value shows on the
+  board. If the connections or parts no longer match, the layouts are hidden and a message says why.
+  Undo the change to get them back, or press **Generate layout** to replace them.
 
 - **Stand resistors and diodes upright:** Their leads may then use neighbouring holes, as in most
   hand-drawn layouts: much smaller boards. A diode stands on its anode; the bar on its loop marks the

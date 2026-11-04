@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { makeProject, parseProject } from '../src/builder/files';
 import { TEMPLATES } from '../src/builder/templates';
+import type { Schematic } from '../src/schematic/types';
+import { packLayout, restoreLayout, sanitizeLayouts, type Restored, type SavedLayout, type SavedLayouts } from '../src/vero/saved';
 import { GND } from '../src/engine/netlist';
 import { checkBoard, cutsFor, footprint, type Board } from '../src/vero/board';
 import { chooseLayouts } from '../src/vero/choose';
@@ -205,5 +208,92 @@ describe('choosing layouts to offer', () => {
     const got = chooseLayouts([layout(10, 10, 2, false), layout(9, 9, 2, false)]);
     expect(got).toHaveLength(1);
     expect(got[0].r.board.cols).toBe(9);
+  });
+});
+
+describe('layouts kept with the schematic', () => {
+  const doc0 = () => TEMPLATES.find(t => t.id === 'rat')!.build();
+  const layout = (doc: Schematic, upright = false) => {
+    const plain = boardSpec(doc), s = upright ? standUpright(plain) : plain, r = generateLayout(s, { seed: 1, runs: 1, effort: 0.5 });
+    expect(r.check.problems).toEqual([]);
+    return { r, saved: packLayout(s, r.board, upright) };
+  };
+  const fits = (doc: Schematic, l: SavedLayout) => {
+    const r = restoreLayout(boardSpec(doc), l);
+    expect('problem' in r ? r.problem : '').toBe('');
+    return r as Restored;
+  };
+  const unfit = (doc: Schematic, l: SavedLayout) => (restoreLayout(boardSpec(doc), l) as { problem?: string }).problem;
+
+  it('survive a project file: the same board comes back, verified', () => {
+    const doc = doc0(), { r, saved } = layout(doc, true);
+    const held: SavedLayouts = { pick: 0, seed: 7, layouts: [saved] };
+    const back = parseProject(JSON.stringify(makeProject('Rat', doc, undefined, undefined, null, held)));
+    expect(back.vero).toEqual(held);
+    const got = fits(back.schematic, back.vero!.layouts[0]);
+    expect(got.check.ok).toBe(true);
+    expect(got.spec.items.filter(it => it.kind === 'R').every(it => it.shape === 'standing')).toBe(true);
+    expect(got.board.places.map(p => [p.x, p.y])).toEqual(r.board.places.map(p => [p.x, p.y]));
+    expect(got.board.links.map(l => l.net)).toEqual(r.board.links.map(l => l.net));
+    expect(got.board.cuts).toEqual(r.board.cuts);
+    // Older files have none.
+    expect(parseProject(JSON.stringify(makeProject('Rat', doc))).vero).toBeUndefined();
+  }, 30000);
+
+  it('still fit after changes that leave the connections alone, showing the new value', () => {
+    const doc = doc0(), { saved } = layout(doc);
+    const r1 = doc.parts.find(p => p.kind === 'R')!;
+    const edited: Schematic = { ...doc, parts: doc.parts.map(p => (p === r1 ? { ...p, value: 12345, ref: 'R99' } : p)) };
+    expect(fits(edited, saved).spec.items.find(it => it.id === r1.id)!.value).toBe(boardSpec(edited).items.find(it => it.id === r1.id)!.value);
+    // The net names follow the order of the parts: a different order must not matter.
+    const reordered: Schematic = { ...doc, parts: doc.parts.slice().reverse(), wires: doc.wires.slice().reverse() };
+    expect(fits(reordered, saved).check.ok).toBe(true);
+    // A knob's name only labels its pads.
+    const pot = doc.parts.find(p => p.kind === 'POT')!;
+    expect(fits({ ...doc, parts: doc.parts.map(p => (p === pot ? { ...p, props: { ...p.props, knob: 'Renamed' } } : p)) }, saved).spec.items.some(it => /^Renamed/.test(it.ref))).toBe(true);
+  }, 30000);
+
+  it('never pass as verified once the schematic no longer matches', () => {
+    const doc = doc0(), { saved } = layout(doc);
+    const gone = doc.parts.find(p => p.kind === 'R')!;
+    expect(unfit({ ...doc, parts: doc.parts.filter(p => p !== gone) }, saved)).toBeTruthy();
+    expect(unfit({ ...doc, parts: [...doc.parts, { ...gone, id: 'new', x: gone.x + 2000, y: gone.y + 2000 }] }, saved)).toMatch(/isn't on the board/);
+    // Two parts' places swapped, as if the wiring had changed: the copper no longer makes the nets.
+    const [a, b] = saved.parts.filter(p => p[0] !== saved.parts[0][0] && p[4] > 0).slice(0, 2);
+    const mixed: SavedLayout = { ...saved, parts: saved.parts.map(p => (p === a ? [p[0], b[1], b[2], b[3], b[4], b[5]] : p === b ? [p[0], a[1], a[2], a[3], a[4], a[5]] : p)) };
+    expect(unfit(doc, mixed)).toBeTruthy();
+    const cutless: SavedLayout = { ...saved, cuts: saved.cuts.slice(1) };
+    expect(unfit(doc, cutless)).toMatch(/shorted/);
+  }, 30000);
+
+  it('are rebuilt with checked types when they come from a file', () => {
+    const good: SavedLayout = { upright: false, cols: 4, rows: 4, parts: [['r', 0, 0, 'v', 2, false]], pads: [[0, 3]], links: [[[1, 0], [1, 2]]], cuts: [[2, 0]] };
+    const held = (l: unknown) => sanitizeLayouts({ pick: 0, seed: 3, layouts: [l] });
+    expect(held(good)?.layouts[0]).toEqual(good);
+    // A crooked link would never end when walked along.
+    expect(held({ ...good, links: [[[0, 0], [1, 2]]] })).toBeNull();
+    expect(held({ ...good, links: [[[1, 1], [1, 1]]] })).toBeNull();
+    expect(held({ ...good, cuts: [[99, 0]] })).toBeNull();
+    expect(held({ ...good, cols: 1e9 })).toBeNull();
+    expect(held({ ...good, parts: [['r', 0.5, 0, 'v', 2, false]] })).toBeNull();
+    expect(held({ ...good, parts: [['r', 0, 0, '<script>', 2, false]] })).toBeNull();
+    expect(sanitizeLayouts({ layouts: [] })).toBeNull();
+    expect(sanitizeLayouts('nonsense')).toBeNull();
+    expect(sanitizeLayouts({ pick: 5, seed: -1, layouts: [good] })).toMatchObject({ pick: 0, seed: 1 });
+    // A bad part of a file doesn't stop the rest of it opening.
+    const doc = doc0();
+    expect(parseProject(JSON.stringify({ ...makeProject('Rat', doc), vero: { layouts: [{ ...good, links: [[[0, 0], [1, 2]]] }] } })).vero).toBeUndefined();
+  });
+
+  it('the layout chosen stays among the choices, even if others beat it', () => {
+    const board = (cols: number, rows: number, links: number): GenerateResult => ({
+      board: { cols, rows, places: [{ x: cols, y: rows, dir: 'v', span: links, flip: false }], links: Array.from({ length: links }, () => ({ net: 'n', a: [0, 0], b: [0, 1] })), cuts: [] },
+      check: { ok: true, problems: [], nets: 1 }, cost: 0, hard: 0, unlinked: 0,
+    });
+    const mine = board(20, 20, 20), better = [board(10, 10, 1), board(11, 11, 2), board(12, 12, 3), board(13, 13, 4)];
+    const got = chooseLayouts([mine, ...better], 3, mine);
+    expect(got).toHaveLength(3);
+    expect(got.map(c => c.r)).toContain(mine);
+    expect(got[0].r).toBe(better[0]);
   });
 });

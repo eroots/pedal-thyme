@@ -29,7 +29,7 @@ the output.
 | `src/topologies/` | The Playground catalogue: each topology's parts, schematic (its netlist is extracted from the drawing), metrics and design solver |
 | `src/playground/` | Playground state, analysis, design search and UI |
 | `src/builder/` | Pedal Builder and Pedalboard: document operations, wire router, canvas editor, tabs, files and folder, trace overlay, simulation and sound panels |
-| `src/vero/` | Veroboard layouts: what goes on the board (`spec.ts`: footprints, pinouts, op-amp packages, pads), the board model and its independent checker (`board.ts`), the annealing layout generator (`generate.ts`, run in `vero.worker.ts`), which layouts to offer (`choose.ts`) and the drawing (`render.ts`) |
+| `src/vero/` | Veroboard layouts: what goes on the board (`spec.ts`: footprints, pinouts, op-amp packages, pads), the board model and its independent checker (`board.ts`), the annealing layout generator (`generate.ts`, run in `vero.worker.ts`), which layouts to offer (`choose.ts`), layouts kept with a schematic (`saved.ts`) and the drawing (`render.ts`) |
 | `src/ltspice/` | LTspice `.asc` import and export, and symbol pin tables generated from LTspice's library |
 | `src/audio/` | Test signals, spectrum and THD analysis, WAV export, render worker, rail-clipping checks, the NAM capture player and its library |
 | `src/ui/` | Shared UI pieces (Bode plot, oscilloscope, downloads, help), and `logo/`: the logo, the name and the tab icon as SVG |
@@ -60,6 +60,14 @@ by another. The panel runs a seed per worker, rotating the profiles, and `choose
 three different verified layouts. For each layout, `checkBoard` works out the
 connectivity from scratch (strips, cuts, links) and compares it with the spec, so a layout is only
 called verified if every net is whole and no two nets touch.
+
+Verified layouts are kept with the schematic (`vero` in the project file and the session). `saved.ts`
+stores the board alone: parts by id, pad holes, links and cuts, not net names, which change with edits.
+`restoreLayout` rebuilds a layout against the current spec, placing each pad by the net on its copper and
+working out each link's net from the copper, then runs `checkBoard`. So the check on load and after each
+edit is the same one as after generating, and a layout that no longer matches is not shown. The next
+seed is kept too, so searching again after a reload finds new layouts. `sanitizeLayouts` checks a file's
+layouts; links must be straight, or `linkBody` would never reach the end.
 
 **Small-signal analysis** (`src/engine/mna.ts`). Modified nodal analysis at each frequency:
 - R, C and L, independent and controlled sources;

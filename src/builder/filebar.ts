@@ -6,6 +6,7 @@ import type { Editor } from './editor';
 import { decodeLtspice } from '../ltspice/asc';
 import { exportAsc } from '../ltspice/export';
 import { importAsc } from '../ltspice/import';
+import type { SavedLayouts } from '../vero/saved';
 import { bomCsv, makeProject, parseProject, projectSpice, safeFileName, schematicSvg, svgToPng } from './files';
 import type { TraceMenu } from './trace';
 import type { SimPanel } from './simpanel';
@@ -39,6 +40,10 @@ export interface FileHost {
   meta(): void;
   /** A pedalboard file was opened (rather than a schematic). */
   openBoard(text: string, handle: FileSystemFileHandle | null): Promise<void>;
+  /** The veroboard layouts to save with the schematic. */
+  layouts(): SavedLayouts | null;
+  /** A schematic was opened: these are its layouts. */
+  setLayouts(l: SavedLayouts | null): void;
 }
 
 export interface FileBar {
@@ -190,6 +195,7 @@ export function initFileBar(editor: Editor, sim: SimPanel, trace: TraceMenu, hos
       if (p.view) editor.setView(p.view);
       if (p.sim) sim.apply(p.sim);
       trace.set(p.trace ?? null);
+      host.setLayouts(p.vero ?? null);
       setName(p.name);
       notice.hidden = true;
       await folder.setCurrent(handle);
@@ -268,7 +274,7 @@ export function initFileBar(editor: Editor, sim: SimPanel, trace: TraceMenu, hos
 
   /* ---------- Saving ---------- */
   async function save(as: boolean): Promise<void> {
-    const data = JSON.stringify(makeProject(name(), editor.doc, sim.settings(), editor.getView(), editor.trace), null, 2);
+    const data = JSON.stringify(makeProject(name(), editor.doc, sim.settings(), editor.getView(), editor.trace, host.layouts()), null, 2);
     const fileName = `${safeFileName(name())}.pfl.json`;
     try {
       if (!canWriteFolders && !canSaveAs) {

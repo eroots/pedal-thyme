@@ -1,7 +1,7 @@
 // Which of the layouts found to offer: a few different ones, each good in its own way, to choose from.
 import type { GenerateResult } from './generate';
 
-export interface Choice { r: GenerateResult; tags: string[] }
+export interface Choice<T extends GenerateResult = GenerateResult> { r: T; tags: string[] }
 
 /** Same parts in the same places with the same links: the same layout. */
 export const layoutKey = (r: GenerateResult) => JSON.stringify([r.board.places, r.board.links]);
@@ -10,8 +10,9 @@ export const layoutKey = (r: GenerateResult) => JSON.stringify([r.board.places, 
  * Up to `n` different layouts to choose from (verified ones if there are any): the best all round, then
  * the smallest, the one with the fewest strips and the one with the fewest links where they beat those
  * already chosen, then the next best all round; each tagged with what it does best of all those found.
+ * `keep` (the layout chosen so far) always stays among them.
  */
-export function chooseLayouts(all: GenerateResult[], n = 3): Choice[] {
+export function chooseLayouts<T extends GenerateResult>(all: T[], n = 3, keep?: T): Choice<T>[] {
   const ok = all.filter(r => r.check.ok);
   if (!ok.length) return [{ r: all.slice().sort((p, q) => p.cost - q.cost)[0], tags: [] }];
   const seen = new Set<string>(), pool = ok.filter(r => !seen.has(layoutKey(r)) && !!seen.add(layoutKey(r)));
@@ -21,6 +22,7 @@ export function chooseLayouts(all: GenerateResult[], n = 3): Choice[] {
   const byScore = pool.slice().sort((p, q) => score(p) - score(q));
   const tags: [string, (r: GenerateResult) => number][] = [['smallest', holes], ['fewest strips', r => r.board.rows], ['fewest links', links]];
   const picked = byScore.slice(0, 1);
+  if (keep && !picked.includes(keep)) picked.push(keep);
   for (const [, f] of tags) {
     if (picked.length >= n) break;
     const best = byScore.find(r => f(r) === Math.min(...pool.map(f)));

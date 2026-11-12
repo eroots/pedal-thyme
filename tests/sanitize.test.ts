@@ -21,6 +21,11 @@ describe('schematics from files are rebuilt with checked types', () => {
     });
   });
 
+  it('keeps a pot marked as a trimpot (it has no knob on the front panel)', () => {
+    const s = sanitizeSchematic({ parts: [{ id: 'vr1', kind: 'POT', x: 0, y: 0, rot: 0, props: { trim: true } }, { id: 'vr2', kind: 'POT', x: 0, y: 0, rot: 0, props: { trim: 'yes' } }], wires: [] });
+    expect(s.parts.map(p => p.props)).toEqual([{ trim: true }, undefined]);
+  });
+
   it('refuses text where a position should be, and unknown part kinds', () => {
     expect(() => sanitizeSchematic({ parts: [], wires: [{ id: 'w', pts: [[EVIL, 0], [1, 1]] }] })).toThrow(/not a number/);
     expect(() => sanitizeSchematic({ parts: [{ id: 'x', kind: 'R', x: EVIL, y: 0, rot: 0 }], wires: [] })).toThrow(/not a number/);

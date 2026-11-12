@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeProject, parseProject } from '../src/builder/files';
 import { TEMPLATES } from '../src/builder/templates';
 import type { Schematic } from '../src/schematic/types';
-import { packLayout, restoreLayout, sanitizeLayouts, type Restored, type SavedLayout, type SavedLayouts } from '../src/vero/saved';
+import { layoutSet, packLayout, restoreLayout, sanitizeLayouts, withLayoutSet, type Restored, type SavedLayout, type SavedLayouts } from '../src/vero/saved';
 import { GND } from '../src/engine/netlist';
 import { checkBoard, cutsFor, footprint, type Board } from '../src/vero/board';
 import { chooseLayouts } from '../src/vero/choose';
@@ -234,7 +234,7 @@ describe('layouts kept with the schematic', () => {
 
   it('survive a project file: the same board comes back, verified', () => {
     const doc = doc0(), { r, saved } = layout(doc, true);
-    const held: SavedLayouts = { pick: 0, seed: 7, layouts: [saved] };
+    const held: SavedLayouts = { picks: [0], seed: 7, layouts: [saved] };
     const back = parseProject(JSON.stringify(makeProject('Rat', doc, undefined, undefined, null, held)));
     expect(back.vero).toEqual(held);
     const got = fits(back.schematic, back.vero!.layouts[0]);
@@ -278,7 +278,7 @@ describe('layouts kept with the schematic', () => {
 
   it('are rebuilt with checked types when they come from a file', () => {
     const good: SavedLayout = { upright: false, cols: 4, rows: 4, parts: [['r', 0, 0, 'v', 2, false]], pads: [[0, 3]], links: [[[1, 0], [1, 2]]], cuts: [[2, 0]] };
-    const held = (l: unknown) => sanitizeLayouts({ pick: 0, seed: 3, layouts: [l] });
+    const held = (l: unknown) => sanitizeLayouts({ picks: [0], seed: 3, layouts: [l] });
     expect(held(good)?.layouts[0]).toEqual(good);
     // A crooked link would never end when walked along.
     expect(held({ ...good, links: [[[0, 0], [1, 2]]] })).toBeNull();
@@ -289,10 +289,30 @@ describe('layouts kept with the schematic', () => {
     expect(held({ ...good, parts: [['r', 0, 0, '<script>', 2, false]] })).toBeNull();
     expect(sanitizeLayouts({ layouts: [] })).toBeNull();
     expect(sanitizeLayouts('nonsense')).toBeNull();
-    expect(sanitizeLayouts({ pick: 5, seed: -1, layouts: [good] })).toMatchObject({ pick: 0, seed: 1 });
+    expect(sanitizeLayouts({ picks: [5], seed: -1, layouts: [good] })).toMatchObject({ picks: [], seed: 1 });
+    // At most one choice per set; files from before the two sets had a single pick.
+    const up = { ...good, upright: true };
+    expect(sanitizeLayouts({ picks: [0, 1, 2], seed: 2, layouts: [good, { ...good }, up] })?.picks).toEqual([0, 2]);
+    expect(sanitizeLayouts({ pick: 1, seed: 2, layouts: [good, up] })?.picks).toEqual([1]);
     // A bad part of a file doesn't stop the rest of it opening.
     const doc = doc0();
     expect(parseProject(JSON.stringify({ ...makeProject('Rat', doc), vero: { layouts: [{ ...good, links: [[[0, 0], [1, 2]]] }] } })).vero).toBeUndefined();
+  });
+
+  it('keep flat and upright layouts as two sets, each with its own choice', () => {
+    const flat = (k: number): SavedLayout => ({ upright: false, cols: 4 + k, rows: 4, parts: [], pads: [], links: [], cuts: [] });
+    const up = (k: number): SavedLayout => ({ ...flat(k), upright: true });
+    let s = withLayoutSet(null, true, [up(1), up(2)], undefined, 5);
+    s = withLayoutSet(s, false, [flat(1), flat(2), flat(3)], undefined, 9);
+    s = withLayoutSet(s, true, layoutSet(s, true).layouts, layoutSet(s, true).layouts[1], 9);
+    expect(layoutSet(s, true)).toEqual({ layouts: [up(1), up(2)], pick: up(2) });
+    expect(layoutSet(s, false).layouts).toEqual([flat(1), flat(2), flat(3)]);
+    // Choosing in one set leaves the other's choice alone.
+    s = withLayoutSet(s, false, layoutSet(s, false).layouts, layoutSet(s, false).layouts[2], 9);
+    expect(layoutSet(s, false).pick).toEqual(flat(3));
+    expect(layoutSet(s, true).pick).toEqual(up(2));
+    // And it survives a file.
+    expect(sanitizeLayouts(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
 
   it('the layout chosen stays among the choices, even if others beat it', () => {

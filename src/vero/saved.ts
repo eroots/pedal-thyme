@@ -20,9 +20,13 @@ export interface SavedLayout {
   cuts: Hole[];
 }
 
+/**
+ * Layouts with resistors and diodes lying flat and standing upright are two sets, each with its own
+ * choice; the panel shows one set at a time.
+ */
 export interface SavedLayouts {
-  /** The one chosen. */
-  pick: number;
+  /** The layout chosen in each set (indexes into `layouts`, at most one per set). */
+  picks: number[];
   /** The next seed to try, so searching again after a reload finds new layouts. */
   seed: number;
   layouts: SavedLayout[];
@@ -125,5 +129,21 @@ export function sanitizeLayouts(d: unknown): SavedLayouts | null {
       pads: (l.pads as Hole[]).map(copy), links: (l.links as [Hole, Hole][]).map(([a, b]) => [copy(a), copy(b)]), cuts: (l.cuts as Hole[]).map(copy),
     });
   }
-  return { pick: count(q.pick, layouts.length - 1) ? q.pick : 0, seed: count(q.seed, 1e9) ? Math.max(1, q.seed) : 1, layouts };
+  // One choice per set (files from before the two sets have a single `pick`).
+  const asked = Array.isArray(q.picks) ? (q.picks as unknown[]).slice(0, MAX_LAYOUTS) : [q.pick];
+  const picks: number[] = [];
+  for (const i of asked) if (count(i, layouts.length - 1) && !picks.some(j => layouts[j].upright === layouts[i].upright)) picks.push(i);
+  return { picks, seed: count(q.seed, 1e9) ? Math.max(1, q.seed) : 1, layouts };
+}
+
+/** The layouts in one set (flat or upright), and the one chosen there. */
+export function layoutSet(s: SavedLayouts | null, upright: boolean): { layouts: SavedLayout[]; pick?: SavedLayout } {
+  const layouts = s ? s.layouts.filter(l => l.upright === upright) : [];
+  return { layouts, pick: s?.picks.map(i => s.layouts[i]).find(l => l?.upright === upright) };
+}
+
+/** `s` with one set replaced (the other kept as it is). */
+export function withLayoutSet(s: SavedLayouts | null, upright: boolean, layouts: SavedLayout[], pick: SavedLayout | undefined, seed: number): SavedLayouts {
+  const other = layoutSet(s, !upright), all = [...other.layouts, ...layouts];
+  return { picks: [other.pick, pick].filter((l): l is SavedLayout => !!l).map(l => all.indexOf(l)), seed, layouts: all };
 }

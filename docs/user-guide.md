@@ -289,7 +289,8 @@ some for fewer, longer strips, and some for the fewest links.
 
 - **Stand resistors and diodes upright:** Their leads may then use neighbouring holes, as in most
   hand-drawn layouts: much smaller boards. A diode stands on its anode; the bar on its loop marks the
-  cathode.
+  cathode. Flat and upright layouts are kept as two separate sets, each with its own choice: the
+  checkbox switches between them, and **Generate layout** or **Try more** works on the set on show.
 - **Search:** **Quick** takes a few seconds. **Thorough** tries several times as many arrangements,
   each searched for longer, so it takes longer and usually finds smaller boards.
 

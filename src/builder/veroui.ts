@@ -2,14 +2,15 @@
 // parallel workers, each keeping a different measure of size small), offer the best three verified ones to
 // choose from, show the chosen one with its cuts and links beside it, list the cuts, links and pinouts, and
 // download it. Verified layouts stay with the schematic until a search finds better ones, or the schematic
-// no longer matches them and they are generated again.
+// no longer matches them and they are generated again. Flat and upright layouts are kept as two sets: the
+// upright checkbox shows one or the other, and searching adds to the set on show.
 import { download } from '../ui/download';
 import type { Extraction } from '../schematic/extract';
 import type { Schematic } from '../schematic/types';
 import { chooseLayouts, layoutKey, type Choice } from '../vero/choose';
 import { PROFILES, type GenerateResult, type Profile } from '../vero/generate';
 import { cutList, veroSheet, veroSvg } from '../vero/render';
-import { packLayout, restoreLayout, type Restored, type SavedLayouts } from '../vero/saved';
+import { layoutSet, packLayout, restoreLayout, withLayoutSet, type Restored, type SavedLayouts } from '../vero/saved';
 import { boardSpec, standUpright, type BoardSpec } from '../vero/spec';
 import type { VeroMessage, VeroRequest } from '../vero/vero.worker';
 import VeroWorker from '../vero/vero.worker?worker&inline';
@@ -35,8 +36,8 @@ const IDLE = 'Lays the schematic out on stripboard and checks every connection a
 export function initVeroPanel(ctx: () => VeroContext, changed: (saved: SavedLayouts, edited: boolean) => void): VeroPanel {
   /** What's kept with the schematic (null: nothing yet). */
   let saved: SavedLayouts | null = null;
-  /** The layouts on show: the saved ones checked against the schematic, or an unverified one to look at. */
-  let res: { choices: Choice<Restored>[]; pick: number } | null = null;
+  /** The layouts on show: a saved set checked against the schematic, or an unverified one to look at. */
+  let res: { choices: Choice<Restored>[]; pick: number; kept: boolean } | null = null;
   let stale = false, seed = 1, busy = false, recheck: ReturnType<typeof setTimeout> | undefined;
   const workers = new Set<Worker>();
   const msg = (h: string) => { $('#vMsg').innerHTML = h; };
@@ -48,7 +49,10 @@ export function initVeroPanel(ctx: () => VeroContext, changed: (saved: SavedLayo
     $('#vProg').hidden = true;
     $<HTMLButtonElement>('#vGen').disabled = false;
     $<HTMLButtonElement>('#vAgain').disabled = false;
+    $<HTMLInputElement>('#vUpright').disabled = false;
   }
+  const uprightOn = () => $<HTMLInputElement>('#vUpright').checked;
+  const setName = (upright: boolean) => (upright ? 'upright' : 'flat');
 
   /** One layout per seed (with its profile), in parallel; resolves with each result (or null if a worker failed). */
   function round(spec: BoardSpec, seeds: number[], profiles: Profile[], effort: number, onProgress: (f: number) => void): Promise<(GenerateResult | null)[]> {
@@ -66,31 +70,34 @@ export function initVeroPanel(ctx: () => VeroContext, changed: (saved: SavedLayo
     })));
   }
 
-  /** Check the saved layouts against the schematic as it is now, and show those that still fit. */
+  /** Check the saved set on show (flat or upright) against the schematic as it is now, and show what still fits. */
   function refresh(note = '', seconds?: number): void {
     clearTimeout(recheck);
     stale = false; res = null;
-    if (saved) {
+    const upright = uprightOn(), set = layoutSet(saved, upright), other = layoutSet(saved, !upright).layouts.length;
+    // Where the other set is, so switching to it is obvious.
+    const alsoKept = other ? ` ${upright ? 'Untick' : 'Tick'} <b>Stand resistors and diodes upright</b> to see the ${setName(!upright)} layouts.` : '';
+    if (set.layouts.length) {
       const c = ctx(), plain = boardSpec(c.doc, c.ex);
-      const got = saved.layouts.map(l => restoreLayout(plain, l));
+      const got = set.layouts.map(l => restoreLayout(plain, l));
       const fits = got.filter((r): r is Restored => 'saved' in r);
       if (!fits.length) {
         draw();
         msg(`<span class="warnc">The saved layouts don't match the schematic any more: ${esc((got[0] as { problem: string }).problem)} Undo the change to get them back, or generate again to replace them.</span>`);
         return;
       }
-      const kept = got[saved.pick], keep = kept && 'saved' in kept ? kept : fits[0];
+      const keep = fits.find(r => r.saved === set.pick) ?? fits[0];
       const choices = chooseLayouts(fits, CHOICES, keep);
-      res = { choices, pick: Math.max(0, choices.findIndex(ch => ch.r === keep)) };
+      res = { choices, pick: Math.max(0, choices.findIndex(ch => ch.r === keep)), kept: true };
     }
     draw(seconds);
-    msg(res ? note : IDLE);
+    msg(res ? note || alsoKept.trim() : other ? `No ${setName(upright)} layouts yet: <b>Generate layout</b> looks for some.${alsoKept}` : IDLE);
   }
 
   /** `more`: keep the layouts already found among the choices, and the chosen one on show. */
   async function generate(more = false): Promise<void> {
     if (busy) return;
-    const c = ctx(), plain = boardSpec(c.doc, c.ex), upright = $<HTMLInputElement>('#vUpright').checked;
+    const c = ctx(), plain = boardSpec(c.doc, c.ex), upright = uprightOn();
     const spec = upright ? standUpright(plain) : plain;
     // A thorough search tries more arrangements (more seeds, each searched longer): seeds help more than time.
     const thorough = $<HTMLSelectElement>('#vEffort').value === '4', effort = thorough ? 2 : 1;
@@ -98,6 +105,8 @@ export function initVeroPanel(ctx: () => VeroContext, changed: (saved: SavedLayo
     if (!spec.items.some(it => it.shape !== 'pad')) { msg('There are no parts to put on a board.'); return; }
     busy = true;
     $<HTMLButtonElement>('#vGen').disabled = true; $<HTMLButtonElement>('#vAgain').disabled = true;
+    // The search fills the set on show: switching sets waits until it's done.
+    $<HTMLInputElement>('#vUpright').disabled = true;
     const prog = $<HTMLProgressElement>('#vProg');
     prog.hidden = false; prog.value = 0;
     const t0 = performance.now();
@@ -117,11 +126,11 @@ export function initVeroPanel(ctx: () => VeroContext, changed: (saved: SavedLayo
     const seconds = (performance.now() - t0) / 1000;
     if (!found.length) { msg('<span class="warnc">The layout generator failed.</span>'); return; }
     const verified = found.filter(r => r.check.ok).map(r => packLayout(spec, r.board, upright));
-    const before = more && res && saved ? saved.layouts : [];
+    const set = layoutSet(saved, upright), before = more && res?.kept ? set.layouts : [];
     if (!verified.length && !before.length) {
       // Nothing to keep: show the nearest miss, to look at only.
       const best = found.slice().sort((p, q) => p.cost - q.cost)[0];
-      res = { choices: [{ r: { ...best, spec, saved: packLayout(spec, best.board, upright) }, tags: [] }], pick: 0 };
+      res = { choices: [{ r: { ...best, spec, saved: packLayout(spec, best.board, upright) }, tags: [] }], pick: 0, kept: false };
       stale = false;
       draw(seconds);
       msg('');
@@ -130,11 +139,11 @@ export function initVeroPanel(ctx: () => VeroContext, changed: (saved: SavedLayo
     // The new layouts and those kept go through the same rebuilding, so they compare like for like.
     const pool = [...before, ...verified].map(l => restoreLayout(plain, l)).filter((r): r is Restored => 'saved' in r);
     const seen = new Set<string>(), unique = pool.filter(r => !seen.has(layoutKey(r)) && !!seen.add(layoutKey(r)));
-    const held = before.length ? unique.find(r => r.saved === before[saved!.pick]) : undefined;
+    const held = before.length ? unique.find(r => r.saved === set.pick) : undefined;
     const choices = chooseLayouts(unique, CHOICES, held);
     const layouts = choices.map(ch => ch.r.saved), same = before.length === layouts.length && layouts.every(l => before.includes(l));
     // Kept even when nothing better turned up: a later search should carry on from here, not repeat these seeds.
-    saved = { pick: held ? choices.findIndex(ch => ch.r === held) : 0, seed, layouts };
+    saved = withLayoutSet(saved, upright, layouts, held?.saved ?? layouts[0], seed);
     changed(saved, !same);
     // Checked again against the schematic as it is now (it may have been edited during the search).
     refresh(same ? 'Nothing better this time: your layouts are unchanged.' : '', seconds);
@@ -142,16 +151,15 @@ export function initVeroPanel(ctx: () => VeroContext, changed: (saved: SavedLayo
 
   function draw(seconds?: number): void {
     // Once there are layouts, searching adds to them rather than starting over.
-    $('#vGen').hidden = !!res && !!saved;
-    $('#vAgain').hidden = !res || !saved;
+    $('#vGen').hidden = !!res?.kept;
+    $('#vAgain').hidden = !res?.kept;
     $('#vDownloads').hidden = !res;
     $('#vChoices').hidden = !res || res.choices.length < 2;
     if (!res) { $('#vView').innerHTML = ''; $('#vInfo').innerHTML = ''; $('#vChoices').innerHTML = ''; return; }
     const { choices, pick } = res, r = choices[pick].r, spec = r.spec, b = r.board, cutsView = $<HTMLInputElement>('#vCutsView').checked;
-    const mixed = new Set(choices.map(ch => ch.r.saved.upright)).size > 1;
     const plural = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`;
     $('#vChoices').innerHTML = choices.map((ch, k) => `<button data-pick="${k}" aria-pressed="${k === pick}"><b>Layout ${k + 1}: ${ch.r.board.cols} × ${ch.r.board.rows}</b>`
-      + `<small>${plural(ch.r.board.links.length, 'link')}, ${plural(ch.r.board.cuts.length, 'cut')}${[...ch.tags, ...(mixed && ch.r.saved.upright ? ['upright'] : [])].map(t => ` · ${t}`).join('')}</small></button>`).join('');
+      + `<small>${plural(ch.r.board.links.length, 'link')}, ${plural(ch.r.board.cuts.length, 'cut')}${ch.tags.map(t => ` · ${t}`).join('')}</small></button>`).join('');
     const figure = (title: string, svg: string) => `<figure><figcaption>${title}</figcaption>${svg}</figure>`;
     $('#vView').innerHTML = figure('Parts', veroSvg(spec, b).svg) + (cutsView ? figure('Cuts and links', veroSvg(spec, b, { parts: false }).svg) : '');
     const { cuts, links } = cutList(b);
@@ -187,6 +195,8 @@ export function initVeroPanel(ctx: () => VeroContext, changed: (saved: SavedLayo
     } catch { /* not kept */ }
   };
   $('#vUpright').addEventListener('change', remember);
+  // Flat and upright layouts are separate sets: show the other one.
+  $('#vUpright').addEventListener('change', () => { if (!busy) refresh(); });
   $('#vEffort').addEventListener('change', remember);
   $('#vCutsView').addEventListener('change', remember);
 
@@ -199,8 +209,8 @@ export function initVeroPanel(ctx: () => VeroContext, changed: (saved: SavedLayo
     res.pick = +k;
     draw();
     // The choice stays with the schematic too.
-    if (saved) {
-      saved = { ...saved, layouts: res.choices.map(ch => ch.r.saved), pick: res.pick };
+    if (res.kept) {
+      saved = withLayoutSet(saved, uprightOn(), res.choices.map(ch => ch.r.saved), res.choices[res.pick].r.saved, seed);
       changed(saved, true);
     }
   });
@@ -224,7 +234,7 @@ export function initVeroPanel(ctx: () => VeroContext, changed: (saved: SavedLayo
     invalidate: () => {
       if (busy) return; // checked when the search ends
       if (saved) { clearTimeout(recheck); recheck = setTimeout(() => refresh(), 300); }
-      else if (res && !stale) { stale = true; msg('<span class="warnc">The schematic has changed: generate the layout again.</span>'); }
+      if (res && !res.kept && !stale) { stale = true; msg('<span class="warnc">The schematic has changed: generate the layout again.</span>'); }
     },
     load: l => {
       stop();

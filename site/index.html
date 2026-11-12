@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pedal Library</title>
+</head>
+<body>
+<main class="pboard viewer">
+  <header class="v-head">
+    <h1>Pedal Library</h1>
+    <p class="hint">Hand-built pedals to borrow, try out and buy. Add a few to the board below to see how each one shapes your tone, on its own or stacked in any order.</p>
+  </header>
+  <section aria-label="The pedals">
+    <div class="v-library" id="vLibrary"></div>
+  </section>
+  <section class="card pb-chain">
+    <h2>The board</h2>
+    <div class="pb-strip" id="vStrip"></div>
+    <p class="hint" id="vEmpty">Nothing on the board yet: add a pedal above. Then turn its knobs and flip its switches: the curves follow.</p>
+  </section>
+  <section class="card pb-sim">
+    <div class="plothead"><h2>Response</h2>
+      <span class="v-seg" role="group" aria-label="How the pedals are shown">
+        <button id="vCompare" title="Each pedal that is on, on its own, side by side">Compare</button>
+        <button id="vStack" title="The signal through every pedal that is on, one into the next">Stack</button>
+      </span>
+      <label id="vStagesL" title="Also show the signal after each pedal (dashed)"><input type="checkbox" id="vStages" checked> After each pedal</label>
+      <button id="vShare" title="Copy a link to this board">Copy link</button></div>
+    <canvas id="vPlot"></canvas>
+    <div class="legend" id="vLegend"></div>
+    <p class="hint" id="vMsg"></p>
+    <p class="hint">These are EQ curves (small-signal): they show how a pedal shapes your tone, not how it clips or how loud it gets when driven hard.</p>
+  </section>
+</main>
+<dialog id="vDetail" class="v-detail" aria-labelledby="vDetailName">
+  <button class="v-close" data-close aria-label="Close">×</button>
+  <div id="vDetailBody"></div>
+</dialog>
+<script type="module" src="./viewer.ts"></script>
+</body>
+</html>

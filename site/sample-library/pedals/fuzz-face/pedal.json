@@ -1,0 +1,8 @@
+{
+  "name": "Fuzz Face",
+  "type": "Fuzz",
+  "summary": "Sample pedal, to show the page without a library folder.",
+  "description": "",
+  "build": "",
+  "substitutions": ""
+}

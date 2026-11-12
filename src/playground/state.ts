@@ -1,7 +1,7 @@
 // Playground state, persistence (localStorage) and pot-sweep definitions.
 import type { SeriesName } from '../core/eseries';
 import { taper, type TaperKey } from '../core/pots';
-import type { Term } from '../core/termination';
+import { LOAD_PRESETS, SRC_PRESETS, type Term } from '../core/termination';
 import type { Opts, Values } from '../core/types';
 import { clamp, fmtEng } from '../core/units';
 import { TOPOS, topoById } from '../topologies';
@@ -31,22 +31,7 @@ export interface AppState {
   term: Term;
 }
 
-interface SourcePreset { label: string; R?: number; L?: number; C?: number }
-export const SRC_PRESETS: Record<string, SourcePreset> = {
-  buffer: { label: 'Op-amp / buffer output (100 Ω)', R: 100, L: 0, C: 0 },
-  stage: { label: 'Previous pedal stage (10 kΩ)', R: 10e3, L: 0, C: 0 },
-  tube: { label: 'Tube gain stage (≈38 kΩ)', R: 38e3, L: 0, C: 0 },
-  single: { label: 'Single-coil pickup + cable (6 kΩ, 2.5 H, 470 pF)', R: 6e3, L: 2.5, C: 470e-12 },
-  humbucker: { label: 'Humbucker + cable (8 kΩ, 4 H, 470 pF)', R: 8e3, L: 4, C: 470e-12 },
-  custom: { label: 'Custom' },
-};
-export const LOAD_PRESETS: Record<string, SourcePreset> = {
-  pedal: { label: 'Pedal input (1 MΩ)', R: 1e6, C: 0 },
-  amp: { label: 'Amp input + cable (1 MΩ ∥ 470 pF)', R: 1e6, C: 470e-12 },
-  stage100: { label: 'Next stage (100 kΩ)', R: 100e3, C: 0 },
-  stage10: { label: 'Low-impedance stage (10 kΩ)', R: 10e3, C: 0 },
-  custom: { label: 'Custom' },
-};
+export { LOAD_PRESETS, SRC_PRESETS };
 const DEFAULT_TERM: Term = {
   src: { on: false, preset: 'single', R: 6e3, L: 2.5, C: 470e-12 },
   load: { on: false, preset: 'pedal', R: 1e6, C: 0 },

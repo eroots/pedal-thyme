@@ -1,0 +1,121 @@
+// Build side of the library site: reads the library folder (one folder per pedal: its details, its
+// schematic, its pictures) and hands the page `virtual:pedals`, with the pictures resized.
+//
+// The folder is PEDAL_LIBRARY (set it in .env.local); without it the samples in site/sample-library
+// are used. Plain JavaScript, so the build doesn't need Node's type definitions.
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
+import { loadEnv } from 'vite';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, '..');
+const CACHE = join(ROOT, 'node_modules', '.cache', 'pedal-site', 'photos');
+const ID = 'virtual:pedals', RESOLVED = `\0${ID}`;
+/** Picture widths (px): the catalogue card and the pedal's details. */
+const SIZES = { thumb: 640, full: 1600 };
+const slugOf = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const text = v => (typeof v === 'string' ? v.trim() : '');
+/** One entry per line (or per list item); empty when there are none. */
+const lines = v => (Array.isArray(v) ? v : String(v ?? '').split(/\r?\n/)).map(text).filter(Boolean);
+
+/** One picture at the page's sizes, made once and kept in node_modules/.cache. */
+async function resized(slug, file, name) {
+  const stem = slugOf(name.replace(/\.[^.]+$/, '')), dir = join(CACHE, slug), out = {};
+  mkdirSync(dir, { recursive: true });
+  const changed = statSync(file).mtimeMs;
+  for (const [key, width] of Object.entries(SIZES)) {
+    const rel = `${slug}/${stem}-${width}.webp`, to = join(CACHE, rel);
+    // rotate() turns the picture the way the camera held it; the camera's own data (place, date) is dropped.
+    if (!existsSync(to) || statSync(to).mtimeMs < changed) await sharp(file).rotate().resize({ width, withoutEnlargement: true }).webp({ quality: 78 }).toFile(to);
+    const meta = await sharp(to).metadata();
+    out[key] = { src: `photos/${rel}`, width: meta.width, height: meta.height };
+  }
+  return out;
+}
+
+async function scan(library, warn) {
+  const root = join(library, 'pedals');
+  if (!existsSync(root)) { warn(`no pedals folder in ${library}`); return []; }
+  const pedals = [];
+  for (const folder of readdirSync(root).sort()) {
+    const dir = join(root, folder);
+    if (/^[_.]/.test(folder) || !statSync(dir).isDirectory()) continue;
+    const slug = slugOf(folder), files = readdirSync(dir);
+    let info = {};
+    try { info = JSON.parse(readFileSync(join(dir, 'pedal.json'), 'utf8')); } catch (err) { warn(`${folder}: pedal.json couldn't be read (${err.message})`); }
+    const schematics = files.filter(f => /\.pfl\.json$/i.test(f)).sort();
+    if (schematics.length > 1) warn(`${folder}: more than one schematic; using ${schematics[0]}`);
+    let project = null;
+    if (schematics.length) {
+      try {
+        const d = JSON.parse(readFileSync(join(dir, schematics[0]), 'utf8'));
+        // Only what the page needs: not the trace picture, veroboard layouts or view.
+        project = d.kind ? { kind: d.kind, version: d.version, name: d.name, saved: d.saved, schematic: d.schematic } : d;
+      } catch (err) { warn(`${folder}: ${schematics[0]} couldn't be read (${err.message})`); }
+    }
+    const photoDir = join(dir, 'photos'), photos = [];
+    if (existsSync(photoDir)) {
+      const isMain = f => /^main\./i.test(f);
+      const names = readdirSync(photoDir).filter(f => /\.(jpe?g|png|webp)$/i.test(f)).sort((a, b) => isMain(b) - isMain(a) || a.localeCompare(b));
+      for (const name of names) {
+        try { photos.push(await resized(slug, join(photoDir, name), name)); } catch (err) { warn(`${folder}: ${name} couldn't be read (${err.message})`); }
+      }
+    }
+    // `build` (the inventory's name for it) stays out of the page.
+    pedals.push({
+      slug, name: text(info.name) || text(project?.name) || folder, type: text(info.type), summary: text(info.summary),
+      description: text(info.description), substitutions: lines(info.substitutions), photos, project,
+    });
+  }
+  return pedals;
+}
+
+export function library() {
+  let dir = '', pedals = [], building = false;
+  const warn = m => console.warn(`[library] ${m}`);
+  return {
+    name: 'site-library',
+    configResolved(config) {
+      building = config.command === 'build';
+      const set = loadEnv(config.mode, ROOT, 'PEDAL_').PEDAL_LIBRARY;
+      dir = set ? resolve(ROOT, set) : join(HERE, 'sample-library');
+      if (set && !existsSync(dir)) throw new Error(`PEDAL_LIBRARY (${dir}) doesn't exist`);
+      console.log(`[library] ${dir}`);
+    },
+    async buildStart() { pedals = await scan(dir, warn); },
+    resolveId: id => (id === ID ? RESOLVED : null),
+    load: id => (id === RESOLVED ? `export default ${JSON.stringify(pedals)};` : null),
+    generateBundle() {
+      if (!building) return;
+      for (const p of pedals) for (const photo of p.photos) for (const { src } of Object.values(photo)) {
+        this.emitFile({ type: 'asset', fileName: src, source: readFileSync(join(CACHE, src.slice('photos/'.length))) });
+      }
+    },
+    configureServer(server) {
+      // The resized pictures, straight from the cache.
+      server.middlewares.use('/photos', (req, res, next) => {
+        const file = resolve(CACHE, `.${decodeURIComponent((req.url ?? '').split('?')[0])}`);
+        if (!file.startsWith(CACHE + sep) || !existsSync(file)) { next(); return; }
+        res.setHeader('Content-Type', 'image/webp');
+        res.end(readFileSync(file));
+      });
+      // The library changed: read it again and reload the page.
+      const root = join(dir, 'pedals');
+      server.watcher.add(root);
+      let timer;
+      const changed = path => {
+        if (!resolve(path).startsWith(root)) return;
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          pedals = await scan(dir, warn);
+          const mod = server.moduleGraph.getModuleById(RESOLVED);
+          if (mod) server.moduleGraph.invalidateModule(mod);
+          server.ws.send({ type: 'full-reload' });
+        }, 300);
+      };
+      server.watcher.on('add', changed).on('unlink', changed).on('change', changed);
+    },
+  };
+}

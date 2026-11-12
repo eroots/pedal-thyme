@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bomCsv, bomRows, makeProject, parseProject, projectSpice, schematicSvg } from '../src/builder/files';
+import { knobRows } from '../src/builder/frontpanel';
 import { biasOf, simulate } from '../src/builder/sim';
 import { TEMPLATES } from '../src/builder/templates';
 import { extract } from '../src/schematic/extract';
@@ -114,6 +115,11 @@ describe('exports', () => {
     const csv = bomCsv('My TS', ts());
     expect(csv.startsWith('﻿# My TS\nQty,References,Part,Value,Notes\n')).toBe(true);
   });
+  it('lists a trimpot as a trimpot', () => {
+    const doc = ts(), vr = doc.parts.find(p => p.kind === 'POT')!;
+    const trimmed = { ...doc, parts: doc.parts.map(p => (p === vr ? { ...p, props: { ...p.props, trim: true } } : p)) };
+    expect(bomRows(trimmed).find(r => r.refs.includes(vr.ref!))!.part).toBe('Trimpot');
+  });
   it('SPICE export includes the supply, models and knob settings', () => {
     const text = projectSpice('My TS', ts(), null, 20, 20000);
     expect(text).toMatch(/^V\w+ 9V 0 DC 9$/m); // the 9 V rail
@@ -126,5 +132,11 @@ describe('exports', () => {
     expect(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"')).toBe(true);
     expect(svg).toContain('<style>');
     expect(width).toBeGreaterThan(100);
+  });
+});
+
+describe('front panel', () => {
+  it('lays knobs out in rows as on a pedal', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(knobRows)).toEqual([[], [1], [2], [3], [2, 2], [3, 2], [3, 3], [4, 3], [4, 4], [3, 3, 3]]);
   });
 });

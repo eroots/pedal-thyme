@@ -19,6 +19,17 @@ const arc = (from: number, to: number, r: number) => {
   return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
 };
 
+/**
+ * How many knobs go in each row, as on a pedal's face: up to three in a row, four as two by two, five as
+ * three over two, six as three over three, then rows of up to four, as even as they'll go.
+ */
+export function knobRows(n: number): number[] {
+  if (n <= 3) return n ? [n] : [];
+  if (n === 4) return [2, 2];
+  const count = n <= 6 ? 2 : Math.ceil(n / 4);
+  return Array.from({ length: count }, (_, r) => Math.floor(n / count) + (r < n % count ? 1 : 0));
+}
+
 export interface FrontPanel { sync(doc: Schematic): void }
 
 /** Where the knobs read and write the document (the Editor, or a pedal on the Pedalboard). */
@@ -37,13 +48,23 @@ export function initFrontPanel(root: HTMLElement, editor: DocHost): FrontPanel {
   const switchInfo = (p: SchPart) => (p.kind === 'SW' ? (p.props?.closed ? 'On' : 'Off') : p.props?.pos === 'b' ? 'B' : p.props?.pos === 'off' ? 'Off' : 'A');
 
   function build(doc: Schematic): void {
-    // A gang of pots is one knob (it turns them all); a linked switch is one toggle.
-    const controls = controlsOf(doc).filter((p, i, all) => !p.props?.gang || all.findIndex(q => q.props?.gang === p.props!.gang) === i);
+    // A gang of pots is one knob (it turns them all); a linked switch is one toggle. Trimpots are inside
+    // the box, so they have no knob.
+    const all = controlsOf(doc).filter((p, i, all) => !p.props?.gang || all.findIndex(q => q.props?.gang === p.props!.gang) === i);
+    const controls = all.filter(p => !p.props?.trim);
     if (!controls.length) {
-      root.innerHTML = '<p class="hint">Pots and switches in your circuit appear here as knobs and toggles.</p>';
+      root.innerHTML = all.length
+        ? '<p class="hint">Only trimpots here: set them with Rotation in Properties.</p>'
+        : '<p class="hint">Pots and switches in your circuit appear here as knobs and toggles.</p>';
       return;
     }
-    root.innerHTML = `<div class="knobs">${controls.map(p => (p.kind === 'POT' || p.kind === 'RHEO')
+    // Knobs in rows as on a pedal's face, switches in a section of their own below.
+    const isPot = (p: SchPart) => p.kind === 'POT' || p.kind === 'RHEO';
+    const pots = controls.filter(isPot), switches = controls.filter(p => !isPot(p));
+    let at = 0;
+    const rows = knobRows(pots.length).map(n => pots.slice(at, at += n));
+    if (switches.length) rows.push(switches);
+    root.innerHTML = `<div class="knobs">${rows.map((row, r) => `<div class="knob-row${switches.length && r === rows.length - 1 ? ' switches' : ''}">${row.map(p => isPot(p)
       ? `<div class="knob" data-id="${esc(p.id)}">
           <svg class="dial" viewBox="-22 -22 44 44" tabindex="0" role="slider" aria-label="${esc(knobName(doc, p) || 'Pot')}" aria-valuemin="0" aria-valuemax="10">
             <path class="dial-track" d="${arc(-SWEEP / 2, SWEEP / 2, 18)}"/>
@@ -56,7 +77,7 @@ export function initFrontPanel(root: HTMLElement, editor: DocHost): FrontPanel {
       : `<div class="knob switch" data-id="${esc(p.id)}">
           <button class="toggle" aria-label="${esc(knobName(doc, p) || 'Switch')}"></button>
           <div class="kname">${esc(knobName(doc, p))}</div><div class="kval"></div>
-        </div>`).join('')}</div>`;
+        </div>`).join('')}</div>`).join('')}</div>`;
     refresh(doc);
   }
 
@@ -85,7 +106,7 @@ export function initFrontPanel(root: HTMLElement, editor: DocHost): FrontPanel {
 
   /** Rebuild when the set of controls changes; otherwise just update dials and labels. */
   function sync(doc: Schematic): void {
-    const sig = controlsOf(doc).map(p => `${p.id}:${p.kind}:${p.ref}:${p.props?.gang ?? ''}:${p.props?.knob ?? ''}`).join('|');
+    const sig = controlsOf(doc).map(p => `${p.id}:${p.kind}:${p.ref}:${p.props?.gang ?? ''}:${p.props?.knob ?? ''}:${p.props?.trim ? 't' : ''}`).join('|');
     if (sig !== signature) { signature = sig; build(doc); } else refresh(doc);
   }
 

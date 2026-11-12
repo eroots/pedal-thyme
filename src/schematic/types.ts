@@ -29,6 +29,8 @@ export interface PartProps {
   /** Capacitor: polarised (electrolytic); pin 1 is +. */
   polar?: boolean;
   reverse?: boolean;
+  /** Pots: an internal trimpot, set once inside the box, so it has no knob on the front panel. */
+  trim?: boolean;
   /** Builder: offer this part (value, and rotation for pots) in the Sweep menu. */
   sweep?: boolean;
   /**

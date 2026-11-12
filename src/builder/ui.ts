@@ -459,6 +459,7 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
         ? ['Lugs 2 + 3', 'resistance falls as the knob turns up (unticked: lugs 1 + 2)']
         : ['Reverse', 'lugs 1 and 3 swapped: turning up moves the wiper towards pin 1'];
       h += row(rev[0], `<span class="chk"><input type="checkbox" data-field="reverse" ${p.props?.reverse ? 'checked' : ''}> <span class="hint">${rev[1]}</span></span>`);
+      h += row('Trimpot', `<span class="chk"><input type="checkbox" data-field="trim" ${p.props?.trim ? 'checked' : ''}> <span class="hint">internal, set with Rotation here: no knob on the front panel</span></span>`);
       // Dual-gang: another pot on the same shaft (they turn together; each keeps its value, taper and Reverse).
       h += gangRow(p, 'Ganged with', 'Put this pot on the same shaft as another (a dual-gang pot): they turn together', 'None (its own shaft)');
     }
@@ -652,6 +653,7 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
     else if (f === 'knob') patch = { props: { knob: el.value.trim() || undefined } };
     else if (f === 'sweep') patch = { props: { sweep: el.checked || undefined } };
     else if (f === 'reverse') patch = { props: { reverse: el.checked || undefined } };
+    else if (f === 'trim') patch = { props: { trim: el.checked || undefined } };
     else if (f === 'polar') patch = { props: { polar: el.checked || undefined } };
     else if (f === 'ib') {
       const s = el.value.trim().replace(/a$/i, '');

@@ -115,7 +115,8 @@ Click a part to edit it in the **Properties** panel on the right. Double-click f
   where you drew it (warning you if the DC voltages say it's in backwards).
 - **Potentiometers and variable resistors:**
   - Total value, taper (A log, B linear, C reverse log, W S-curve: steep at both ends and flat around the middle), rotation and a Reverse option;
-  - Each one gets a knob in the **Front panel**;
+  - Each one gets a knob in the **Front panel**, unless you tick **Trimpot**: an internal trimmer
+    has no knob, so you set it with **Rotation** in Properties (the parts list calls it a trimpot);
   - **Knob name** (e.g. "Drive") labels it on the Front panel, in the Sweep menu and on the
     schematic ("VR1 Drive"); switches have one too;
   - **Ganged with** joins two pots (or rheostats) into one dual-gang pot: they share a knob and
@@ -222,7 +223,9 @@ changes, the browser asks first.
 
 The frequency response of the pedal (the **Output** curve), plus a curve for every probe.
 
-- **Front panel:** Turn the knobs and flip the switches, and the plot follows.
+- **Front panel:** Turn the knobs and flip the switches, and the plot follows. The knobs are set
+  out in rows as on a pedal (up to three in a row, four as two by two, five as three over two…),
+  with the switches in a row of their own underneath.
 - **Tolerance:** The spread from the R and C tolerances set in the header.
 - **Phase:** Adds a phase plot.
 - **Fix scale:** Keeps the dB range fixed while you change values.

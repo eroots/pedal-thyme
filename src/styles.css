@@ -422,8 +422,10 @@ ul.erc li.active { outline: 1px solid currentColor; }
 .b-term-row select { min-width: 0; flex: 1; max-width: 320px; }
 .b-term .tfields input { width: 70px; }
 #bSimMsg { margin: 8px 0 0; }
-.knobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 10px 6px; }
-.knob { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.knobs { display: flex; flex-direction: column; gap: 10px; }
+.knob-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 6px; }
+.knob-row.switches { padding-top: 10px; border-top: 1px dashed var(--line); }
+.knob { width: 78px; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
 .knob .dial { width: 58px; height: 58px; cursor: ns-resize; touch-action: none; outline: none; border-radius: 50%; }
 .knob .dial:focus-visible { box-shadow: 0 0 0 2px var(--accent-soft); }
 .dial-track { fill: none; stroke: var(--grid-strong); stroke-width: 3; stroke-linecap: round; }
@@ -516,7 +518,7 @@ details.menu[open] > summary { border-color: var(--accent); color: var(--accent)
 .pb-mv:hover:not(:disabled), .pb-x:hover { background: var(--line); color: var(--ink); }
 .pb-mv:disabled { opacity: .3; cursor: default; }
 .pb-knobs { flex: 1; }
-.pb-knobs .knobs { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
+.pb-knobs .knob { width: 64px; }
 .pb-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pb-switch { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
 .pb-led { width: 9px; height: 9px; border-radius: 50%; background: var(--grid-strong); }

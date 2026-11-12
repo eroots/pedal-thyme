@@ -371,11 +371,15 @@ Chain pedals together: Guitar → pedals → Amp.
 - **Stack mode:** The guitar goes through every pedal that's on. The plot shows the board's output,
   and dashed curves show the signal after each pedal.
 - **Compare mode:** Each pedal that's on is plotted on its own (guitar → that pedal → amp).
+  - **Sweep** on a pedal's card plots it at several settings of one of its knobs or switches (or
+    anything marked Sweepable), fading from the first setting to the last, around its curve as
+    set. Each pedal can sweep a knob of its own; **Steps** sets how many settings.
+- **Fix scale:** Keeps the dB range fixed while you turn knobs or switch pedals.
 - **Sound:** The same panel as the Builder's, for the whole board.
 - **Badges:** A pedal with problems is flagged on its card. The readout explains the problem: an
   error, a warning, or "no signal" when nothing gets from its input jack to its output jack.
-- **Saving:** **Save** writes a `.pfl-board.json`. It records each pedal's file, order and on/off
-  state, plus a copy of each schematic in case the file can't be found.
+- **Saving:** **Save** writes a `.pfl-board.json`. It records each pedal's file, order, on/off
+  state and sweep, plus a copy of each schematic in case the file can't be found.
 
 Pedals load each other just as they do in real life: a pedal with a low input impedance changes
 the sound of the one before it. If a pedal changes the sound even with all its controls flat, that

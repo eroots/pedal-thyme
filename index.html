@@ -351,7 +351,9 @@
         <button id="pbStack" title="Stack: the guitar through every pedal that is on, one into the next">Stack</button>
         <button id="pbCompare" title="Compare: each pedal that is on, on its own (guitar → that pedal → amp), plotted side by side">Compare</button>
       </span>
-      <label id="pbStagesL" title="Also show the signal after each pedal (dashed)"><input type="checkbox" id="pbStages" checked> After each pedal</label></div>
+      <label id="pbStagesL" title="Also show the signal after each pedal (dashed)"><input type="checkbox" id="pbStages" checked> After each pedal</label>
+      <label id="pbStepsL" title="How many settings each pedal's Sweep plots" hidden>Steps <select id="pbSteps"></select></label>
+      <label title="Keep the current dB range, so turning knobs or switching pedals doesn't rescale the plot"><input type="checkbox" id="pbFix"> Fix scale</label></div>
     <canvas id="pbPlot"></canvas>
     <div class="legend" id="pbLegend"></div>
     <p class="hint" id="pbMsg"></p>

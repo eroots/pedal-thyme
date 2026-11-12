@@ -74,6 +74,7 @@ export interface Variant { label: string; r: number; doc: Schematic }
 /** Parts that can be swept: values, pot rotation, and switch positions. */
 export const SWEEPABLE_KINDS = ['R', 'C', 'L', 'POT', 'RHEO', 'SW', 'SPDT', 'ONOFFON'];
 const SWITCHES = ['SW', 'SPDT', 'ONOFFON'];
+const CONTROL_KINDS = ['POT', 'RHEO', ...SWITCHES];
 
 /** A switch's positions, in order, with the props for each and a short label. */
 export function switchPositions(kind: string): { label: string; props: SchPart['props'] }[] {
@@ -84,14 +85,17 @@ export function switchPositions(kind: string): { label: string; props: SchPart['
 
 /**
  * Sweep options for parts marked Sweepable: pots sweep their rotation, and any marked R, C, L or
- * pot can sweep its value (÷3 … ×3, log-spaced).
+ * pot can sweep its value (÷3 … ×3, log-spaced). With `knobs`, every knob and switch on the front
+ * panel can sweep its rotation or position too, marked or not (the Pedalboard, where a pedal's
+ * Sweepable marks may never have been set).
  */
-export function sweepTargets(doc: Schematic): SweepTarget[] {
+export function sweepTargets(doc: Schematic, knobs = false): SweepTarget[] {
   const marked = doc.parts.filter(p => SWEEPABLE_KINDS.includes(p.kind) && p.ref && p.props?.sweep);
+  const turnable = knobs ? doc.parts.filter(p => SWEEPABLE_KINDS.includes(p.kind) && p.ref && (p.props?.sweep || (CONTROL_KINDS.includes(p.kind) && !p.props?.trim))) : marked;
   // A gang is one knob: one rotation target for it, whichever of its pots is marked.
-  const pots = marked.filter((p, i, all) => (p.kind === 'POT' || p.kind === 'RHEO') && (!p.props?.gang || all.findIndex(q => q.props?.gang === p.props!.gang) === i));
+  const pots = turnable.filter((p, i, all) => (p.kind === 'POT' || p.kind === 'RHEO') && (!p.props?.gang || all.findIndex(q => q.props?.gang === p.props!.gang) === i));
   const valued = marked.filter(p => (p.value ?? 0) > 0 && !SWITCHES.includes(p.kind));
-  const switches = marked.filter((p, i, all) => SWITCHES.includes(p.kind) && (!p.props?.gang || all.findIndex(q => q.props?.gang === p.props!.gang) === i));
+  const switches = turnable.filter((p, i, all) => SWITCHES.includes(p.kind) && (!p.props?.gang || all.findIndex(q => q.props?.gang === p.props!.gang) === i));
   return [
     ...pots.map(p => ({ id: `turn:${p.id}`, label: `${knobName(doc, p)} rotation` })),
     ...valued.map(p => ({ id: `value:${p.id}`, label: `${p.ref} value (÷3 … ×3)` })),

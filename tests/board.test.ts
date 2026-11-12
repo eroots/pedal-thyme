@@ -40,7 +40,7 @@ describe('pedalboard', () => {
 
   it('remembers the board in use', () => {
     expect(loadBoardSession()).toEqual(emptyBoard());
-    saveBoardSession({ name: 'B', pedals: [{ tab: 't1', on: true }, { tab: 't2', on: false }], src: 'single', load: 'amp', mode: 'compare', dirty: true });
+    saveBoardSession({ name: 'B', pedals: [{ tab: 't1', on: true }, { tab: 't2', on: false }], src: 'single', load: 'amp', mode: 'compare', steps: 5, dirty: true });
     expect(loadBoardSession().pedals).toEqual([{ tab: 't1', on: true }, { tab: 't2', on: false }]);
   });
 
@@ -82,6 +82,30 @@ describe('pedalboard modes and incomplete pedals', () => {
     expect(compare.mode).toBe('compare');
     const old = parseBoard(JSON.stringify({ kind: BOARD_KIND, version: 1, name: 'Old', src: 'single', load: 'amp', pedals: [{ name: 'Fuzz', file: null, on: true, project: p }] }));
     expect(old.mode).toBe('stack');
+  });
+
+  it('keeps each pedal’s Compare sweep and the steps (session and file)', async () => {
+    const p = makeProject('Fuzz', emptyDoc());
+    const f = parseBoard(JSON.stringify(makeBoardFile({ name: 'B', src: 'single', load: 'amp', mode: 'compare', steps: 7 }, [
+      { name: 'Fuzz', file: null, on: true, sweep: 'turn:VR1', project: p }, { name: 'Fuzz 2', file: null, on: true, project: p }])));
+    expect(f.steps).toBe(7);
+    expect(f.pedals.map(q => q.sweep)).toEqual(['turn:VR1', undefined]);
+    saveBoardSession({ ...emptyBoard(), steps: 99, pedals: [{ tab: 't1', on: true, sweep: 'pos:SW1' }, { tab: 't2', on: true, sweep: 5 as unknown as string }] });
+    const b = loadBoardSession();
+    expect(b.steps).toBe(5);
+    expect(b.pedals).toEqual([{ tab: 't1', on: true, sweep: 'pos:SW1' }, { tab: 't2', on: true }]);
+  });
+
+  it('a pedal on the board can sweep any of its knobs and switches, but not a trimpot', async () => {
+    const { sweepTargets } = await import('../src/builder/sim');
+    const { TEMPLATES } = await import('../src/builder/templates');
+    const doc = TEMPLATES.find(t => t.id === 'ts')!.build();
+    const unmarked = { ...doc, parts: doc.parts.map(q => ({ ...q, props: { ...q.props, sweep: undefined, trim: q.ref === 'VR3' || undefined } })) };
+    expect(sweepTargets(unmarked)).toEqual([]);
+    const ids = sweepTargets(unmarked, true).map(t => t.id);
+    expect(ids).toContain('turn:' + doc.parts.find(q => q.ref === 'VR1')!.id);
+    expect(ids).not.toContain('turn:' + doc.parts.find(q => q.ref === 'VR3')!.id);
+    expect(ids.every(id => id.startsWith('turn:'))).toBe(true);
   });
 
   it('notices a pedal that passes no signal (jacks not connected), and sorts errors from warnings', async () => {

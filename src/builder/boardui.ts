@@ -11,13 +11,14 @@ import type { Schematic } from '../schematic/types';
 import { download } from '../ui/download';
 import { cssVar, drawPlot, magRange, PLOT_MARGIN, type PlotSeries } from '../ui/plot';
 import { fmtEng } from '../core/units';
-import { BOARD_EXT, BYPASS, boardTerm, isBoardText, isSilent, loadBoardSession, loadingOf, loadingText, makeBoardFile, parseBoard, pedalIssues, saveBoardSession, type Board, type BoardFile, type BoardMode, type Loading } from './board';
+import { BOARD_EXT, BYPASS, SWEEP_STEPS, boardTerm, isBoardText, isSilent, loadBoardSession, loadingOf, loadingText, makeBoardFile, parseBoard, pedalIssues, saveBoardSession, type Board, type BoardFile, type BoardMode, type Loading } from './board';
 import { makeProject, parseProject, safeFileName, type Project } from './files';
 import { allowed, canSaveAs, canWriteFolders, idbGet, idbSet, saveAsDialog, writeHandle, type FolderEntry, type ProjectFolder } from './folder';
 import { decodeLtspice } from '../ltspice/asc';
 import { importAsc } from '../ltspice/import';
 import { initFrontPanel, type DocHost, type FrontPanel } from './frontpanel';
-import { impedances, simulate } from './sim';
+import { extract } from '../schematic/extract';
+import { impedances, simulate, sweepTargets, sweepVariants } from './sim';
 import { initSoundPanel } from './sound';
 
 const $ = <T extends HTMLElement = HTMLInputElement>(sel: string): T => document.querySelector(sel) as T;
@@ -99,6 +100,8 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
     return { ex: fake(netlist), probes, names };
   }
   const stageColor = (i: number, n: number) => sweepColor(n > 1 ? i / (n - 1) : 0);
+  /** A colour (hsl) at some opacity. */
+  const fade = (hsl: string, a: number) => hsl.replace(/^hsl\((.*)\)$/, `hsla($1, ${a.toFixed(2)})`);
 
   /* ---------- Persisting and the file bar ---------- */
   const stateEl = $<HTMLSpanElement>('#pbSaveState');
@@ -120,7 +123,7 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
 
   async function save(as: boolean): Promise<void> {
     if (!board.pedals.length) { alert('Add some pedals to the board first.'); return; }
-    const pedals: BoardFile['pedals'] = board.pedals.map(p => ({ name: nameOf(p.tab), on: p.on, ...host.pedalFile(p.tab) }));
+    const pedals: BoardFile['pedals'] = board.pedals.map(p => ({ name: nameOf(p.tab), on: p.on, ...(p.sweep ? { sweep: p.sweep } : {}), ...host.pedalFile(p.tab) }));
     const data = JSON.stringify(makeBoardFile(board, pedals), null, 2);
     const fileName = `${safeFileName(board.name || 'pedalboard')}${BOARD_EXT}`;
     const folder = host.folder;
@@ -162,9 +165,9 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
         try { h = await dir.getFileHandle(p.file); project = parseProject(await (await h.getFile()).text()); } catch { h = null; }
       }
       if (p.file && !h) copies.push(p.name);
-      pedals.push({ tab: host.openPedal({ project, handle: h, fileName: p.file }), on: p.on });
+      pedals.push({ tab: host.openPedal({ project, handle: h, fileName: p.file }), on: p.on, ...(p.sweep ? { sweep: p.sweep } : {}) });
     }
-    board = { name: f.name, src: f.src, load: f.load, mode: f.mode ?? 'stack', dirty: false, pedals };
+    board = { name: f.name, src: f.src, load: f.load, mode: f.mode ?? 'stack', steps: f.steps ?? 5, dirty: false, pedals };
     renderMode();
     file = handle;
     void idbSet(FILE_KEY, file ?? undefined);
@@ -211,6 +214,7 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
             <button class="pb-mv" data-mv="-1" ${i ? '' : 'disabled'} aria-label="Move earlier" title="Earlier in the chain">‹</button><button class="pb-mv" data-mv="1" ${i < n - 1 ? '' : 'disabled'} aria-label="Move later" title="Later in the chain">›</button>
             <button class="pb-x" data-remove aria-label="Remove from the board" title="Remove from the board (the schematic stays open)">×</button></div>
           <div class="pb-knobs"></div>
+          <label class="pb-sweep" hidden title="Compare: plot this pedal at several settings of one knob or switch">Sweep <select data-sweep></select></label>
           <div class="pb-bottom"><button class="pb-switch" data-switch aria-pressed="${p.on}" title="Footswitch: ${p.on ? 'on (click to bypass)' : 'bypassed (click to switch on)'}"><span class="pb-led"></span>${p.on ? 'On' : 'Bypassed'}</button>
             <button class="pb-edit" data-edit title="Open this pedal in the Builder">Edit</button></div>
         </div>`).join('') +
@@ -224,7 +228,22 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
     });
     renderAdd();
     updateBadges();
+    renderSweeps();
     $<HTMLElement>('#pbEmpty').hidden = n > 0;
+  }
+  /** Compare mode: what each pedal can sweep (its knobs and switches, and anything marked Sweepable). */
+  const targetsOf = (id: string) => { const doc = host.doc(id); return doc ? sweepTargets(doc, true) : []; };
+  function renderSweeps(): void {
+    board.pedals.forEach((p, i) => {
+      const box = strip.querySelector<HTMLElement>(`.pb-pedal[data-i="${i}"] .pb-sweep`);
+      if (!box) return;
+      box.hidden = board.mode !== 'compare';
+      const targets = targetsOf(p.tab), sel = box.querySelector('select')!;
+      // A target that's gone (a knob deleted) shows as Off, but stays chosen in case it comes back (undo).
+      const html = `<option value="">${targets.length ? 'Off' : 'Off (no knobs)'}</option>` + targets.map(t => `<option value="${esc(t.id)}" ${t.id === p.sweep ? 'selected' : ''}>${esc(t.label)}</option>`).join('');
+      if (sel.innerHTML !== html) sel.innerHTML = html;
+      sel.disabled = !targets.length;
+    });
   }
 
   /* ---------- Adding pedals: open tabs, or schematics in the project folder ---------- */
@@ -320,6 +339,11 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
   strip.addEventListener('change', e => {
     const el = e.target as HTMLSelectElement;
     if (el.dataset.term === 'src' || el.dataset.term === 'load') { board[el.dataset.term] = el.value; touched(false); }
+    if (el.matches('[data-sweep]')) {
+      const p = board.pedals[+el.closest<HTMLElement>('.pb-pedal')!.dataset.i!];
+      if (el.value) p.sweep = el.value; else delete p.sweep;
+      touched(false);
+    }
   });
   strip.addEventListener('click', e => {
     const el = e.target as HTMLElement, card = el.closest<HTMLElement>('.pb-pedal');
@@ -378,12 +402,22 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
   const schedule = () => { if (!visible()) return; cancelAnimationFrame(rafId); rafId = requestAnimationFrame(compute); };
   const showStages = () => $('#pbStages').checked;
   $('#pbStages').addEventListener('change', () => schedule());
-  /** Compare mode: each pedal's own response. */
-  let cmp: { label: string; color: string; mag: number[] }[] | null = null;
+  /** Compare mode: each pedal's own response, and its curves at each setting of its sweep (if any). */
+  let cmp: { label: string; color: string; mag: number[]; sweep: { label: string; color: string; mag: number[] }[] }[] | null = null;
+  /** Fix scale: the dB range kept while it's ticked. */
+  let locked: [number, number] | null = null;
+  $('#pbFix').addEventListener('change', e => { locked = (e.target as HTMLInputElement).checked ? range(series()) : null; draw(); });
+  const stepsEl = $<HTMLSelectElement>('#pbSteps');
+  stepsEl.innerHTML = SWEEP_STEPS.map(n => `<option>${n}</option>`).join('');
+  stepsEl.value = String(board.steps);
+  stepsEl.addEventListener('change', () => { board.steps = +stepsEl.value; touched(false); });
   function renderMode(): void {
     $('#pbStack').classList.toggle('active', board.mode === 'stack');
     $('#pbCompare').classList.toggle('active', board.mode === 'compare');
     $<HTMLElement>('#pbStagesL').hidden = board.mode === 'compare';
+    $<HTMLElement>('#pbStepsL').hidden = board.mode !== 'compare';
+    stepsEl.value = String(board.steps);
+    renderSweeps();
     const hint = document.querySelector('#pbSound .plothead .hint');
     if (hint) hint.textContent = board.mode === 'compare' ? 'Each pedal that is on, rendered on its own (one version per pedal).' : 'The guitar through every pedal that is on.';
   }
@@ -396,7 +430,16 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
     const msg = $('#pbMsg'), on = onPedals(), ok = comparable();
     freqs = freqGrid(...fRange(), 300);
     res = null;
-    cmp = ok.map((p, i) => ({ label: nameOf(p.tab), color: stageColor(i, ok.length), mag: simulate(host.ex(p.tab)!, [], freqs, term()).out.mag }));
+    cmp = ok.map((p, i) => {
+      const color = stageColor(i, ok.length), doc = host.doc(p.tab)!;
+      // The sweep: the pedal at each setting, fading in from the first setting to the last.
+      const swept = p.sweep && targetsOf(p.tab).some(t => t.id === p.sweep) ? sweepVariants(doc, p.sweep, board.steps) : [];
+      const sweep = swept.flatMap(v => {
+        const ex = extract(v.doc);
+        return ex.issues.some(x => x.severity === 'error') ? [] : [{ label: `${nameOf(p.tab)}: ${v.label}`, color: fade(color, 0.25 + 0.6 * v.r), mag: simulate(ex, [], freqs, term()).out.mag }];
+      });
+      return { label: nameOf(p.tab), color, mag: simulate(host.ex(p.tab)!, [], freqs, term()).out.mag, sweep };
+    });
     const bad = on.filter(p => hasErrors(p.tab)).map(p => nameOf(p.tab)), off = board.pedals.length - on.length;
     msg.innerHTML = (cmp.length ? `Each pedal on its own (guitar → pedal → amp): ${cmp.map(c => `${esc(c.label)} ${at(c.mag, 1000)} @ 1 kHz`).join(' · ')}.` : 'No pedals to compare: switch some on.') +
       (off ? ` ${off} switched-off pedal${off > 1 ? 's aren’t' : ' isn’t'} plotted.` : '') +
@@ -438,23 +481,29 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
     }
     return out;
   }
-  function draw(): void {
-    const cv = $<HTMLCanvasElement>('#pbPlot');
-    if (cmp) {
-      if (!cmp.length) { cv.getContext('2d')?.clearRect(0, 0, cv.width, cv.height); $('#pbLegend').innerHTML = ''; return; }
-      const series: PlotSeries[] = cmp.map(c => ({ vals: c.mag, color: c.color, width: 2, label: c.label }));
-      const [y0, y1] = magRange(series.map(s => s.vals));
-      drawPlot(cv, { freqs, fr: fRange(), y0, y1, step: (y1 - y0) > 48 ? 12 : 6, unit: '', hoverF, series });
-      $('#pbLegend').innerHTML = cmp.map(c => `<span><span class="sw" style="background:${c.color}"></span>${esc(c.label)}</span>`).join('');
-      return;
-    }
-    if (!res) { cv.getContext('2d')?.clearRect(0, 0, cv.width, cv.height); $('#pbLegend').innerHTML = ''; return; }
-    const series: PlotSeries[] = [
+  /** What's plotted: each pedal (and its sweep) in Compare, the board output (and after each pedal) in Stack. */
+  function series(): PlotSeries[] {
+    if (cmp) return cmp.flatMap(c => [...c.sweep.map(s => ({ vals: s.mag, color: s.color, width: 1.3, label: s.label })), { vals: c.mag, color: c.color, width: 2.2, label: c.label }]);
+    if (!res) return [];
+    return [
       ...res.probes.map(p => ({ vals: p.mag, color: p.color, width: 1.6, dash: [5, 3], label: p.ref })),
       { vals: res.out.mag, color: cssVar('--accent'), width: 2.4, label: 'Board output' },
     ];
-    const [y0, y1] = magRange(series.map(s => s.vals));
-    drawPlot(cv, { freqs, fr: fRange(), y0, y1, step: (y1 - y0) > 48 ? 12 : 6, unit: '', hoverF, series });
+  }
+  const range = (s: PlotSeries[]): [number, number] => magRange(s.map(x => x.vals));
+  function draw(): void {
+    const cv = $<HTMLCanvasElement>('#pbPlot'), list = series();
+    if (!list.length) { cv.getContext('2d')?.clearRect(0, 0, cv.width, cv.height); $('#pbLegend').innerHTML = ''; return; }
+    const [y0, y1] = locked ?? range(list);
+    drawPlot(cv, { freqs, fr: fRange(), y0, y1, step: (y1 - y0) > 48 ? 12 : 6, unit: '', hoverF, series: list });
+    if (cmp) {
+      // A swept pedal's swatch fades from its first setting to its last.
+      $('#pbLegend').innerHTML = cmp.map(c => c.sweep.length
+        ? `<span><span class="sw" style="background:linear-gradient(90deg, ${c.sweep[0].color}, ${c.sweep[c.sweep.length - 1].color})"></span>${esc(c.sweep[0].label)} → ${esc(c.sweep[c.sweep.length - 1].label.slice(c.label.length + 2))}</span><span><span class="sw" style="background:${c.color}"></span>${esc(c.label)} (as set)</span>`
+        : `<span><span class="sw" style="background:${c.color}"></span>${esc(c.label)}</span>`).join('');
+      return;
+    }
+    if (!res) return;
     $('#pbLegend').innerHTML = [`<span><span class="sw" style="background:${cssVar('--accent')}"></span>Board output</span>`,
       ...res.probes.map(p => `<span><span class="sw" style="background:repeating-linear-gradient(90deg, ${p.color} 0 4px, transparent 4px 7px)"></span>${esc(p.ref)}</span>`)].join('');
   }
@@ -478,7 +527,7 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
     changed: id => {
       if (!visible()) { sound.invalidate(); return; }
       const doc = id ? host.doc(id) : null;
-      if (id && doc && panels.has(id)) { panels.get(id)!.sync(doc); updateBadges(); }
+      if (id && doc && panels.has(id)) { panels.get(id)!.sync(doc); updateBadges(); renderSweeps(); }
       else renderStrip();
       if (!id || board.pedals.some(p => p.tab === id)) { sound.invalidate(); schedule(); }
     },

@@ -7,7 +7,12 @@ import type { Netlist } from '../engine/netlist';
 import type { Extraction } from '../schematic/extract';
 import { parseProject, type Project } from './files';
 
-export interface BoardPedal { tab: string; on: boolean }
+export interface BoardPedal {
+  tab: string;
+  on: boolean;
+  /** Compare mode: the knob (or other sweep target, as in the Builder's Sweep menu) swept on this pedal. */
+  sweep?: string;
+}
 
 /** Stack: the guitar through every pedal that is on, in order. Compare: each pedal on its own, side by side. */
 export type BoardMode = 'stack' | 'compare';
@@ -19,11 +24,17 @@ export interface Board {
   src: string;
   load: string;
   mode: BoardMode;
+  /** Compare mode: how many settings each pedal's sweep plots. */
+  steps: number;
   dirty: boolean;
 }
 
-export const emptyBoard = (): Board => ({ name: '', pedals: [], src: 'single', load: 'amp', mode: 'stack', dirty: false });
+export const SWEEP_STEPS = [3, 5, 7, 9];
+export const emptyBoard = (): Board => ({ name: '', pedals: [], src: 'single', load: 'amp', mode: 'stack', steps: 5, dirty: false });
 const modeOf = (m: unknown): BoardMode => (m === 'compare' ? 'compare' : 'stack');
+const stepsOf = (n: unknown): number => (SWEEP_STEPS.includes(n as number) ? (n as number) : 5);
+/** A pedal's sweep target from outside the app (a short id such as "turn:VR1"), or nothing. */
+const sweepOf = (v: unknown): { sweep?: string } => (typeof v === 'string' && v && v.length <= 200 ? { sweep: v } : {});
 
 /* ---------- Is each pedal complete? ---------- */
 /** A pedal's problems from its Checks: errors stop it being simulated; warnings usually mean something isn't wired. */
@@ -104,8 +115,8 @@ export function loadBoardSession(): Board {
     const b = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
     if (b && Array.isArray(b.pedals)) {
       return {
-        name: String(b.name ?? ''), src: String(b.src ?? 'single'), load: String(b.load ?? 'amp'), mode: modeOf(b.mode), dirty: !!b.dirty,
-        pedals: b.pedals.filter((p: BoardPedal) => p && typeof p.tab === 'string').map((p: BoardPedal) => ({ tab: p.tab, on: p.on !== false })),
+        name: String(b.name ?? ''), src: String(b.src ?? 'single'), load: String(b.load ?? 'amp'), mode: modeOf(b.mode), steps: stepsOf(b.steps), dirty: !!b.dirty,
+        pedals: b.pedals.filter((p: BoardPedal) => p && typeof p.tab === 'string').map((p: BoardPedal) => ({ tab: p.tab, on: p.on !== false, ...sweepOf(p.sweep) })),
       };
     }
   } catch { /* ignore */ }
@@ -129,19 +140,23 @@ export interface BoardFile {
   load: string;
   /** Added in 0.2 (older files are stacks). */
   mode?: BoardMode;
+  /** Compare mode's sweep steps (newer files). */
+  steps?: number;
   pedals: {
     /** Display name. */
     name: string;
     /** Schematic file name (in the same folder as the board), if the pedal was saved to one. */
     file: string | null;
     on: boolean;
+    /** Compare mode: the knob swept on this pedal (newer files). */
+    sweep?: string;
     /** A copy of the schematic, used when the file isn't found. */
     project: Project;
   }[];
 }
 
-export function makeBoardFile(b: Pick<Board, 'name' | 'src' | 'load'> & { mode?: BoardMode }, pedals: BoardFile['pedals']): BoardFile {
-  return { kind: BOARD_KIND, version: 1, name: b.name || 'Untitled board', saved: new Date().toISOString(), src: b.src, load: b.load, mode: modeOf(b.mode), pedals };
+export function makeBoardFile(b: Pick<Board, 'name' | 'src' | 'load'> & { mode?: BoardMode; steps?: number }, pedals: BoardFile['pedals']): BoardFile {
+  return { kind: BOARD_KIND, version: 1, name: b.name || 'Untitled board', saved: new Date().toISOString(), src: b.src, load: b.load, mode: modeOf(b.mode), steps: stepsOf(b.steps), pedals };
 }
 
 /** Is this file's text a pedalboard (rather than a single schematic)? */
@@ -157,7 +172,7 @@ export function parseBoard(text: string): BoardFile {
   const pedals = d.pedals.map((p, i) => {
     if (!p || typeof p !== 'object' || !p.project) throw new Error(`Pedal ${i + 1} in the board is incomplete.`);
     const project = parseProject(JSON.stringify(p.project));
-    return { name: String(p.name || project.name), file: typeof p.file === 'string' && p.file ? p.file : null, on: p.on !== false, project };
+    return { name: String(p.name || project.name), file: typeof p.file === 'string' && p.file ? p.file : null, on: p.on !== false, ...sweepOf(p.sweep), project };
   });
-  return { kind: BOARD_KIND, version: 1, name: String(d.name ?? ''), saved: String(d.saved ?? ''), src: String(d.src ?? 'single'), load: String(d.load ?? 'amp'), mode: modeOf(d.mode), pedals };
+  return { kind: BOARD_KIND, version: 1, name: String(d.name ?? ''), saved: String(d.saved ?? ''), src: String(d.src ?? 'single'), load: String(d.load ?? 'amp'), mode: modeOf(d.mode), steps: stepsOf(d.steps), pedals };
 }

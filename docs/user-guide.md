@@ -312,7 +312,10 @@ some for fewer, longer strips, and some for the fewest links.
 - **Check the pinouts:** Each transistor's pins are labelled on the board (E/B/C, S/G/D), and the list
   gives each pinout as read with the flat face toward you. Check them against your parts' datasheets:
   pinouts vary between makers. Chips are numbered from pin 1 at the notch.
-- **Electrolytics:** The + lead is marked, from the DC voltages across the cap.
+- **Electrolytics:** Only caps ticked **Polarised** in the schematic are laid out as electrolytics,
+  with the + lead where you drew it. Caps of 1 µF or more stand up either way; unticked ones are drawn
+  as non-polarised boxes with no + lead, and a note lists any over 1 µF in case they're electrolytics
+  you haven't ticked yet.
 - **Cuts and links view** (on by default) draws the strips, cuts and links alone beside the layout,
   for preparing the board. Holes are named by row letter and column number, as seen from the
   component side; turned over to cut, the columns run the other way.

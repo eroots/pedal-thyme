@@ -85,7 +85,7 @@ const DEFAULT_ORDER: Record<string, [string, string, string]> = {
 };
 const DEFAULT_MODEL: Record<string, string> = { NPN: '2N3904', PNP: '2N3906', NJF: 'J201', PJF: '2N5460', NMOS: '2N7000', PMOS: 'BS250' };
 
-/** Electrolytics (and other big caps) stand up; smaller caps lie like resistors. */
+/** Electrolytics and other big caps stand up; smaller caps lie like resistors. */
 const STANDING_C = 1e-6;
 /** Smaller caps are ceramic discs; between the two, box film caps. */
 const CERAMIC_C = 1e-9;
@@ -117,6 +117,8 @@ export function boardSpec(doc: Schematic, ex: Extraction = extract(doc)): BoardS
   const use = (n: string) => onBoard.add(n);
 
   const opAmps: SchPart[] = [];
+  /** Caps over 1 µF not marked polarised (likely electrolytics drawn without the mark). */
+  const bigPlain: string[] = [];
   for (const p of doc.parts) {
     const ref = refOf(p);
     switch (p.kind) {
@@ -125,19 +127,15 @@ export function boardSpec(doc: Schematic, ex: Extraction = extract(doc)): BoardS
         break;
       }
       case 'C': {
-        const big = (p.value ?? 0) >= STANDING_C || !!p.props?.polar;
-        const pins = [{ net: net(p, '1') }, { net: net(p, '2') }];
-        let polarized = false;
-        if (p.props?.polar) {
-          // Drawn polarised: + is pin 1, as drawn (a warning if the DC voltages say it's in backwards).
-          polarized = true; (pins[0] as SpecPin).label = '+';
+        // Polarised only as drawn: + is pin 1 (a warning if the DC voltages say it's in backwards). Big
+        // caps stand up either way.
+        const polarized = !!p.props?.polar, value = p.value ?? 0, big = value >= STANDING_C || polarized;
+        const pins: SpecPin[] = [{ net: net(p, '1') }, { net: net(p, '2') }];
+        if (polarized) {
+          pins[0].label = '+';
           if (op && op.v(pins[1].net) - op.v(pins[0].net) > 0.05) warnings.push(`${ref} is drawn with its + side at the lower DC voltage: turn it round in the schematic.`);
-        } else if (big && op) {
-          const d = op.v(pins[0].net) - op.v(pins[1].net);
-          if (Math.abs(d) > 0.05) { polarized = true; if (d < 0) pins.reverse(); (pins[0] as SpecPin).label = '+'; }
-        }
-        items.push({ id: p.id, ref, kind: 'C', shape: big ? 'standing' : 'axial', value: fmtEng(p.value, 'F').replace(/\s/g, '').replace(/F$/, ''), pins, ...(polarized ? { polarized } : {}), ...(!big && (p.value ?? 0) < CERAMIC_C ? { ceramic: true } : {}) });
-        if (big && !polarized) notes.push(`${ref}: no DC across it, so either way round (or use a non-polarised cap).`);
+        } else if (value > STANDING_C) bigPlain.push(`${ref} (${fmtEng(value, 'F').replace(/\s/g, '')})`);
+        items.push({ id: p.id, ref, kind: 'C', shape: big ? 'standing' : 'axial', value: fmtEng(value, 'F').replace(/\s/g, '').replace(/F$/, ''), pins, ...(polarized ? { polarized } : {}), ...(!big && value < CERAMIC_C ? { ceramic: true } : {}) });
         break;
       }
       case 'D': case 'LED': {
@@ -175,6 +173,11 @@ export function boardSpec(doc: Schematic, ex: Extraction = extract(doc)): BoardS
       case 'BUF': errors.push(`${ref} is an ideal unity buffer: replace it with a real buffer stage (Blocks ▾) to lay it out.`); break;
       default: break; // GND, LABEL, PROBE: no part on the board
     }
+  }
+
+  if (bigPlain.length) {
+    const one = bigPlain.length === 1;
+    notes.push(`${bigPlain.join(', ')} ${one ? 'is' : 'are'} over 1 µF but not marked polarised, so ${one ? "it's" : "they're"} laid out as non-polarised, with no + lead. If ${one ? "it's an electrolytic" : 'any are electrolytics'}, tick Polarised in ${one ? 'its' : 'their'} Properties.`);
   }
 
   // Op-amps: drawn as packages they keep their pins; triangles share dual packages in pairs (single-op-amp

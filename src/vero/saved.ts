@@ -56,11 +56,24 @@ export function restoreLayout(plain: BoardSpec, s: SavedLayout): Restored | { pr
   }
   // What the copper joins, and the nets of the parts' leads on each piece.
   const root = conductors({ cols: s.cols, rows: s.rows, links: s.links.map(([a, b]) => ({ net: '', a, b })), cuts: s.cuts });
-  const netsOn = new Map<string, string[]>();
+  const on = new Map<string, { net: string; item: number }[]>();
+  const add = (i: number) => footprint(spec.items[i], places[i]!).leads.forEach((h, k) => { const r = root(h); on.set(r, [...(on.get(r) ?? []), { net: spec.items[i].pins[k].net, item: i }]); });
+  spec.items.forEach((_, i) => { if (places[i]) add(i); });
+  // A two-lead part whose leads' copper says it's the other way round (e.g. a cap whose pin order once
+  // came from its DC voltages) is turned round.
+  const others = (h: Hole, i: number) => (on.get(root(h)) ?? []).filter(e => e.item !== i).map(e => e.net);
   spec.items.forEach((it, i) => {
     const p = places[i];
-    if (p) footprint(it, p).leads.forEach((h, k) => { const r = root(h); netsOn.set(r, [...(netsOn.get(r) ?? []), it.pins[k].net]); });
+    if (!p || it.pins.length !== 2 || it.pins[0].net === it.pins[1].net) return;
+    const [a, b] = footprint(it, p).leads, [na, nb] = it.pins.map(q => q.net);
+    const fits = (x: Hole, n: string) => others(x, i).includes(n);
+    if (!fits(a, na) && !fits(b, nb) && fits(a, nb) && fits(b, na)) {
+      places[i] = { ...p, flip: !p.flip };
+      for (const [r, es] of on) on.set(r, es.filter(e => e.item !== i));
+      add(i);
+    }
   });
+  const netsOn = new Map([...on].map(([r, es]) => [r, es.map(e => e.net)]));
   // Each pad goes on the saved pad hole whose copper carries its net.
   const free = s.pads.slice();
   spec.items.forEach((it, i) => {

@@ -177,9 +177,11 @@ function part(it: SpecItem, leads: Hole[], pl: { dir: 'v' | 'h'; flip: boolean }
     return out.join('');
   }
   if (it.shape === 'standing') {
-    // Electrolytic (blue, a pale stripe on the − side) or LED (red), standing between its leads.
+    // Electrolytic (blue, a pale stripe on the − side), big non-polarised cap (a red box, like the film
+    // caps) or LED (red), standing between its leads.
     const r = Math.max(9, Math.min(14, len / 2 + 5)), led = it.kind === 'LED';
-    out.push(`<circle cx="${mx}" cy="${my}" r="${r}" fill="${led ? '#e54848' : '#3d6fae'}" stroke="#223" stroke-width="1.4"/>`);
+    if (it.kind === 'C' && !it.polarized) out.push(`<rect x="${mx - r}" y="${my - r}" width="${2 * r}" height="${2 * r}" rx="3" fill="#c23b2e" stroke="#222" stroke-width="1.4"/>`);
+    else out.push(`<circle cx="${mx}" cy="${my}" r="${r}" fill="${led ? '#e54848' : '#3d6fae'}" stroke="#223" stroke-width="1.4"/>`);
     if (it.polarized && !led && it.pins[0].label === '+') {
       // The stripe: the half circle's edge on the − lead's side.
       const ux = (bx - ax) / (len || 1), uy = (by - ay) / (len || 1), ang = Math.atan2(uy, ux) * 180 / Math.PI;

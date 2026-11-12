@@ -33,11 +33,18 @@ describe('veroboard spec', () => {
     expect(s.offBoard.some(w => /Volume 2/.test(w) && /Output/.test(w))).toBe(true);
   });
 
-  it('marks the + lead of an electrolytic from the DC voltages', () => {
-    const s = spec('rat');
+  it('treats caps as polarised only when drawn so, with a note for big ones that are not', () => {
+    const doc = TEMPLATES.find(t => t.id === 'rat')!.build(), s = boardSpec(doc);
     const big = s.items.filter(it => it.kind === 'C' && it.shape === 'standing');
     expect(big.length).toBeGreaterThan(0);
-    expect(big.some(it => it.polarized && it.pins[0].label === '+')).toBe(true);
+    expect(big.some(it => it.polarized || it.pins.some(p => p.label))).toBe(false);
+    const over = doc.parts.filter(p => p.kind === 'C' && (p.value ?? 0) > 1e-6).map(p => p.ref!);
+    const note = s.notes.find(n => /not marked polarised/.test(n))!;
+    expect(over.length).toBeGreaterThan(0);
+    for (const ref of over) expect(note).toContain(`${ref} (`);
+    // Ticked, they drop out of the note.
+    const ticked = { ...doc, parts: doc.parts.map(p => (p.kind === 'C' && (p.value ?? 0) > 1e-6 ? { ...p, props: { ...p.props, polar: true } } : p)) };
+    expect(boardSpec(ticked).notes.some(n => /not marked polarised/.test(n))).toBe(false);
   });
 
   it('places parts and pads along the signal path: input end on the left, output end on the right', () => {
@@ -263,6 +270,9 @@ describe('layouts kept with the schematic', () => {
     const mixed: SavedLayout = { ...saved, parts: saved.parts.map(p => (p === a ? [p[0], b[1], b[2], b[3], b[4], b[5]] : p === b ? [p[0], a[1], a[2], a[3], a[4], a[5]] : p)) };
     expect(unfit(doc, mixed)).toBeTruthy();
     const cutless: SavedLayout = { ...saved, cuts: saved.cuts.slice(1) };
+    // Saved the other way round (pin order used to follow a cap's DC voltages): turned round, still fine.
+    const turned: SavedLayout = { ...saved, parts: saved.parts.map(p => (p === a ? [p[0], p[1], p[2], p[3], p[4], !p[5]] : p)) };
+    expect(fits(doc, turned).check.ok).toBe(true);
     expect(unfit(doc, cutless)).toMatch(/shorted/);
   }, 30000);
 

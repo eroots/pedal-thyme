@@ -185,22 +185,28 @@ Release workflow makes: a build on another computer can differ (line endings, fo
 
 ## The library site (prototype)
 
-`site/` is a second, read-only page built on the same engine, for a web host: a catalogue of pedals
-(picture, description, part substitutions) and a pedalboard where visitors turn their knobs and compare
-or stack their response. It has no editor, sound, files or storage, and never draws a schematic (the
-schematics are in the page's script, so they can still be extracted).
+`site/` is a second, read-only page built on the same engine, for a web host: one phone-first page that
+explains the pedal library, lists the pedals (picture, price, status, part substitutions), lets visitors
+turn their knobs and compare or stack their response, and has a request form. It has no editor, sound,
+files or storage, and never draws a schematic (the schematics are in the page's script, so they can still
+be extracted). Nothing a visitor types is sent anywhere: the form opens their own e-mail app.
 
 - `npm run site:dev` serves it on port 5174; `npm run site:build` writes ordinary static files to `dist-site/`.
 - Its content is a library folder outside the repo, named by `PEDAL_LIBRARY` in `.env.local` (not
   committed); without it the samples in `site/sample-library/` are used. The folder has one folder per
-  pedal under `pedals/`: `pedal.json` (name, type, summary, description, substitutions), a `.pfl.json`
-  saved from the Builder, and `photos/` (`main.*` first). The folder name is the pedal's id in links.
+  physical pedal under `pedals/`: `pedal.json`, a `.pfl.json` saved from the Builder, and `photos/`
+  (`main.*` first). The folder name is the pedal's id in links. `site/site.json` holds the site's
+  settings: its title, the weekly fee and cap as shares of the price, and where requests go.
+- `pedal.json`: `name` (what it is based on), `alias` (its own name, then the title), `type`, `category`,
+  `summary`, `description`, `substitutions`, `price`, `weekly_fee` (else the site's share of the price,
+  to the dollar), `status` (available / on loan / sold) and `power`. `build` and `serial` are the
+  inventory's and are not published.
 - `site/library-plugin.mjs` reads the folder into `virtual:pedals`, keeping only each schematic's name and
   drawing, and resizes the pictures with `sharp` (cached in `node_modules/.cache/pedal-site`; the camera's
   own data is dropped). It is plain JavaScript so the build doesn't need Node's type definitions.
-- The address holds the board, so other pages can link to it: `?pedals=big-muff,zendrive` (in order),
-  `&off=zendrive` (bypassed), `&mode=stack`. There is no guitar or amp: the source is ideal and the
-  output unloaded, so the curves are the pedals alone.
+- The address holds the comparison, so other pages can link to it: `?pedals=big-muff,zendrive` (in
+  order), `&off=zendrive` (bypassed), `&mode=stack`; `?show=big-muff` opens a pedal's details. There is no
+  guitar or amp: the source is ideal and the output unloaded, so the curves are the pedals alone.
 - `site/viewer.ts` has its own small UI and reuses `board.ts`, `sim.ts`, `frontpanel.ts` and `plot.ts`;
   it does not import the app's `boardui.ts`.
 

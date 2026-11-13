@@ -19,6 +19,20 @@ const slugOf = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g
 const text = v => (typeof v === 'string' ? v.trim() : '');
 /** One entry per line (or per list item); empty when there are none. */
 const lines = v => (Array.isArray(v) ? v : String(v ?? '').split(/\r?\n/)).map(text).filter(Boolean);
+/** A positive amount, or null. */
+const money = v => (typeof v === 'number' && isFinite(v) && v > 0 ? v : null);
+const statusOf = v => (/sold/i.test(text(v)) ? 'sold' : /loan|rent/i.test(text(v)) ? 'loan' : 'available');
+/** The site's own settings (site/site.json in the library folder), with their defaults. */
+const SITE = { title: 'Pedal Library', weekly_percent: 5, cap_percent: 50, minimum_weeks: 1, email: '', instagram: '', facebook: '' };
+function siteOf(library, warn) {
+  const file = join(library, 'site', 'site.json');
+  if (!existsSync(file)) return { ...SITE };
+  try {
+    const d = JSON.parse(readFileSync(file, 'utf8')), out = { ...SITE };
+    for (const k of Object.keys(SITE)) if (typeof d[k] === typeof SITE[k]) out[k] = d[k];
+    return out;
+  } catch (err) { warn(`site.json couldn't be read (${err.message})`); return { ...SITE }; }
+}
 
 /** One picture at the page's sizes, made once and kept in node_modules/.cache. */
 async function resized(slug, file, name) {
@@ -65,15 +79,17 @@ async function scan(library, warn) {
     }
     // `build` (the inventory's name for it) stays out of the page.
     pedals.push({
-      slug, name: text(info.name) || text(project?.name) || folder, type: text(info.type), summary: text(info.summary),
-      description: text(info.description), substitutions: lines(info.substitutions), photos, project,
+      slug, name: text(info.name) || text(project?.name) || folder, alias: text(info.alias), type: text(info.type),
+      category: text(info.category), summary: text(info.summary), description: text(info.description),
+      substitutions: lines(info.substitutions), price: money(info.price), weekly: money(info.weekly_fee),
+      status: statusOf(info.status), power: text(info.power), photos, project,
     });
   }
   return pedals;
 }
 
 export function library() {
-  let dir = '', pedals = [], building = false;
+  let dir = '', pedals = [], site = { ...SITE }, building = false;
   const warn = m => console.warn(`[library] ${m}`);
   return {
     name: 'site-library',
@@ -84,9 +100,9 @@ export function library() {
       if (set && !existsSync(dir)) throw new Error(`PEDAL_LIBRARY (${dir}) doesn't exist`);
       console.log(`[library] ${dir}`);
     },
-    async buildStart() { pedals = await scan(dir, warn); },
+    async buildStart() { pedals = await scan(dir, warn); site = siteOf(dir, warn); },
     resolveId: id => (id === ID ? RESOLVED : null),
-    load: id => (id === RESOLVED ? `export default ${JSON.stringify(pedals)};` : null),
+    load: id => (id === RESOLVED ? `export default ${JSON.stringify(pedals)};\nexport const site = ${JSON.stringify(site)};` : null),
     generateBundle() {
       if (!building) return;
       for (const p of pedals) for (const photo of p.photos) for (const { src } of Object.values(photo)) {
@@ -102,14 +118,15 @@ export function library() {
         res.end(readFileSync(file));
       });
       // The library changed: read it again and reload the page.
-      const root = join(dir, 'pedals');
-      server.watcher.add(root);
+      const root = resolve(dir);
+      server.watcher.add([join(root, 'pedals'), join(root, 'site')]);
       let timer;
       const changed = path => {
         if (!resolve(path).startsWith(root)) return;
         clearTimeout(timer);
         timer = setTimeout(async () => {
           pedals = await scan(dir, warn);
+          site = siteOf(dir, warn);
           const mod = server.moduleGraph.getModuleById(RESOLVED);
           if (mod) server.moduleGraph.invalidateModule(mod);
           server.ws.send({ type: 'full-reload' });

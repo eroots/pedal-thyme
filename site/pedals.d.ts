@@ -1,17 +1,36 @@
-// The pedals in the library folder, gathered at build time (see library-plugin.mjs).
+// The pedals in the library folder and the site's settings, gathered at build time (see library-plugin.mjs).
 declare module 'virtual:pedals' {
   export interface Picture { src: string; width: number; height: number }
+  /** One physical pedal. */
   export interface LibraryPedal {
     /** Its folder name: its id in links. */
     slug: string;
-    name: string; type: string; summary: string; description: string;
+    /** What it is based on, and (if it has one) its own name: then that is its title and `name` is "based on". */
+    name: string; alias: string;
+    /** Effect type (overdrive, fuzz…) and who made it (Rooted Audio build, modded…). */
+    type: string; category: string;
+    summary: string; description: string;
     /** Parts that differ from the original design, one per entry. */
     substitutions: string[];
+    /** Sale price (also the deposit) and its own weekly fee, if it has one; null when not set. */
+    price: number | null; weekly: number | null;
+    status: 'available' | 'loan' | 'sold';
+    /** Power supply, as text ("9V DC, centre negative"). */
+    power: string;
     /** Main picture first; each at the card's size and the details' size. */
     photos: { thumb: Picture; full: Picture }[];
     /** Its saved schematic without the extras, or null if it has none (then it has no curves). */
     project: unknown;
   }
+  /** site/site.json in the library folder. */
+  export interface SiteSettings {
+    title: string;
+    /** The weekly fee as a share of the price, where a pedal has none of its own; and where fees stop. */
+    weekly_percent: number; cap_percent: number; minimum_weeks: number;
+    /** Where requests go; empty until they exist. */
+    email: string; instagram: string; facebook: string;
+  }
   const pedals: LibraryPedal[];
   export default pedals;
+  export const site: SiteSettings;
 }

@@ -414,6 +414,8 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
   function renderMode(): void {
     $('#pbStack').classList.toggle('active', board.mode === 'stack');
     $('#pbCompare').classList.toggle('active', board.mode === 'compare');
+    $('#pbStack').setAttribute('aria-pressed', String(board.mode === 'stack'));
+    $('#pbCompare').setAttribute('aria-pressed', String(board.mode === 'compare'));
     $<HTMLElement>('#pbStagesL').hidden = board.mode === 'compare';
     $<HTMLElement>('#pbStepsL').hidden = board.mode !== 'compare';
     stepsEl.value = String(board.steps);

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pedal Library: design ideas</title>
+<!-- Mock-ups only: variants of the "start with a sound" direction for the library site, to pick from
+     and mix. Served by `npm run site:dev` at /ideas.html; not part of the built site. The pedals, tags
+     and EQ curves are the library's own (ideas.ts); nothing on the page works. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Nunito:wght@400;600;800&family=Special+Elite&display=swap" rel="stylesheet">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.55 Nunito, system-ui, sans-serif; background: #1b1b1b; color: #222; }
+img { display: block; width: 100%; height: 100%; object-fit: cover; }
+h1, h2, h3, p { margin: 0; }
+button { font: inherit; cursor: pointer; }
+.pick { position: sticky; top: 0; z-index: 9; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: #111; color: #ddd; font-size: 14px; }
+.pick b { margin-right: 8px; }
+.pick button { padding: 6px 14px; border-radius: 18px; border: 1px solid #555; background: none; color: #ddd; }
+.pick button[aria-pressed="true"] { background: #f1e7cf; color: #111; border-color: #f1e7cf; font-weight: 800; }
+.idea { display: none; }
+.idea.on { display: block; }
+.why { max-width: 1100px; margin: 0 auto; padding: 14px 20px; color: #cfc8b8; font-size: 14.5px; }
+.why b { color: #fff; }
+.screen { max-width: 1100px; margin: 0 auto 40px; overflow: hidden; border-radius: 10px; background: var(--bg); color: var(--ink); }
+nav { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 16px 28px; font-weight: 600; font-size: 15px; }
+nav .brand { margin-right: auto; font: 700 22px Fraunces, serif; }
+.pad { padding-left: 28px; padding-right: 28px; }
+h1 { font: 700 clamp(32px, 5.6vw, 58px)/1.05 Fraunces, serif; }
+h2 { font: 700 26px Fraunces, serif; }
+.ph { position: relative; aspect-ratio: 4 / 5; overflow: hidden; background: #ddd; }
+.based { display: block; font-size: 13.5px; font-style: italic; color: var(--muted); }
+.words { font-size: 13px; font-weight: 800; color: var(--warm); }
+.curve { display: block; width: 100%; height: 52px; }
+.curve path { fill: none; stroke: var(--line); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.curve path.under { fill: var(--line); stroke: none; opacity: .12; }
+.curve line { stroke: var(--ink); opacity: .16; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.says { font-size: 12.5px; line-height: 1.35; font-style: italic; color: var(--muted); }
+.kindlab { display: block; font-size: 11px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+.axis { display: flex; justify-content: space-between; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+.way { padding: 18px 20px; border-radius: 16px; background: var(--soft); }
+.way b { display: block; font: 700 20px Fraunces, serif; margin-bottom: 4px; }
+.about { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 30px; padding-top: 40px; padding-bottom: 44px; }
+.about h2 { font-size: 23px; margin-bottom: 8px; }
+.about p + p { margin-top: 10px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 20px; }
+@media (max-width: 640px) { .pad, nav { padding-left: 16px; padding-right: 16px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } }
+
+/* ---------- Light and friendly (from C1) ---------- */
+.c1 { --bg: #fbf6ec; --ink: #2b2a27; --muted: #77705f; --card: #fff; --soft: #f1e6d0; --line: #1f6f6b; --warm: #d98a1c; }
+.c1 .hero { padding-top: 34px; padding-bottom: 26px; text-align: center; }
+.c1 h1 em { font-style: normal; color: var(--line); background: linear-gradient(transparent 62%, #f6d48f 62%); }
+.c1 .hero p { max-width: 58ch; margin: 14px auto 0; font-size: 18px; color: #5b564d; }
+.c1 .found > p { color: #5b564d; margin: 2px 0 16px; }
+.c1 .tile { display: flex; flex-direction: column; background: var(--card); border-radius: 18px; overflow: hidden; box-shadow: 0 2px 0 var(--soft); }
+.c1 .tile .st { position: absolute; left: 10px; top: 10px; padding: 2px 12px; border-radius: 14px; background: #fff; font-size: 12.5px; font-weight: 800; color: var(--line); }
+.c1 .st.loan, .c1 .st.sold { color: #b0502c; }
+.c1 .st.pedalboard { color: #2c4a7c; }
+.c1 .eq { display: flex; flex-direction: column; justify-content: center; height: 88px; padding: 6px 12px; background: #f6efe0; }
+.c1 .group { padding-top: 30px; }
+.c1 .group > p { color: #5b564d; margin: 2px 0 14px; }
+.c1 .hero.left { text-align: left; }
+.c1 .hero.left p { margin-left: 0; }
+.c1 .t { padding: 10px 14px 14px; }
+.c1 .tile h3 { font: 700 19px/1.2 Fraunces, serif; }
+.c1 .words { margin-top: 6px; }
+.c1 .ways { padding-top: 40px; }
+.c1 .way:nth-child(2) { background: #dcebe5; }
+.c1 .way:nth-child(3) { background: #f6dfb5; }
+
+/* ---------- Evening colours, the curve first (from C3) ---------- */
+.c3 { --bg: #1f2f2b; --ink: #f3ecdc; --muted: #a9b5aa; --card: #2a3d38; --soft: #35493f; --line: #f0b254; --warm: #f0b254; }
+.c3 nav a, .c3 nav { color: var(--ink); }
+.c3 .hero { padding-top: 34px; padding-bottom: 8px; }
+.c3 .hero p { max-width: 56ch; margin-top: 12px; font-size: 18px; color: var(--muted); }
+.c3 .found { padding-top: 30px; }
+.c3 .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; padding-top: 14px; }
+.c3 .rowcard { display: grid; grid-template-columns: 112px 1fr; gap: 0; background: var(--card); border-radius: 16px; overflow: hidden; }
+.c3 .rowcard .ph { height: 100%; aspect-ratio: auto; min-height: 150px; }
+.c3 .t { display: flex; flex-direction: column; padding: 12px 14px 10px; min-width: 0; }
+.c3 .rowcard h3 { font: 700 19px/1.2 Fraunces, serif; }
+.c3 .st { align-self: flex-start; margin: 5px 0 2px; padding: 0 10px; border-radius: 12px; border: 1.5px solid currentColor; font-size: 12px; font-weight: 800; color: #9fd8b4; }
+.c3 .st.loan, .c3 .st.sold { color: #f0a08a; }
+.c3 .st.pedalboard { color: #a9c6f2; }
+.c3 .eq { display: flex; flex-direction: column; justify-content: flex-end; margin-top: auto; padding-top: 8px; min-height: 86px; }
+.c3 .curve { height: 62px; }
+.c3 .ways { padding-top: 40px; }
+.c3 .way b { color: var(--line); }
+@media (max-width: 640px) { .c3 .list { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="pick"><b>Mixes of C1 and C3, no filtering (mock-ups):</b>
+  <button data-idea="d1" aria-pressed="true">D1 · One shelf</button>
+  <button data-idea="d2">D2 · By kind</button>
+  <button data-idea="d3">D3 · Curve first</button>
+</div>
+
+<section class="idea on" id="d1">
+  <p class="why"><b>D1 · One shelf.</b> C1 without the chips: every pedal in one grid, in order of kind, with the kind named on each card. The curve band now has C3's bass, mids and treble labels. A pedal whose kind has no use for a curve says what it does in that band instead, so the cards still line up.</p>
+  <div class="screen c1">
+    <nav><span class="brand">Rooted Audio Pedal Library</span><a>Pedals</a><a>How it works</a><a>Mods &amp; repairs</a><a>Get in touch</a></nav>
+    <div class="hero pad">
+      <h1>What sound are you <em>chasing</em>?</h1>
+      <p>Hand-built pedals in Ottawa to borrow and play at home. Have a look at what's on the shelf.</p>
+    </div>
+    <div class="found pad">
+      <h2>Everything on the shelf</h2>
+      <p><span data-n></span> to try. Where a pedal shapes your tone, the line under its photo is its EQ curve with the knobs at noon.</p>
+      <div class="grid" data-list="tile"></div>
+    </div>
+    <div class="ways pad">
+      <div class="way"><b>Love it? Keep it.</b>It's yours if it's your sound.</div>
+      <div class="way"><b>Not quite? Bring it back.</b>Try the next flavour. That's what a library is for.</div>
+      <div class="way"><b>Want the real thing?</b>Go get it, or find a similar one from another local builder. I'll be glad you found your sound.</div>
+    </div>
+    <div class="about pad">
+      <div><h2>Why I do this</h2><p>Pedals are for sparking joy in making music with a tone you love. I build these so you can find yours without guessing from videos.</p><p>It isn't a business. Whatever comes in goes back into parts, paint and circuit boards for the next one.</p></div>
+      <div><h2>Mods and repairs</h2><p>A pedal you love that needs a little attention? I'm happy to look at through-hole pedals: parts, plus a little for my time.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="idea" id="d2">
+  <p class="why"><b>D2 · By kind.</b> The same cards under a heading for each kind of effect, with a line saying what that kind is for. Kinds with no use for a curve simply have no curve band, so nothing is left blank. Reads more like browsing shelves; it gets longer as kinds are added.</p>
+  <div class="screen c1">
+    <nav><span class="brand">Rooted Audio Pedal Library</span><a>Pedals</a><a>How it works</a><a>Mods &amp; repairs</a><a>Get in touch</a></nav>
+    <div class="hero left pad">
+      <h1>What sound are you <em>chasing</em>?</h1>
+      <p>Hand-built pedals in Ottawa to borrow and play at home. Where a pedal shapes your tone, the line under its photo is its EQ curve with the knobs at noon.</p>
+    </div>
+    <div class="pad" data-list="tile" data-group></div>
+    <div class="ways pad">
+      <div class="way"><b>Love it? Keep it.</b>It's yours if it's your sound.</div>
+      <div class="way"><b>Not quite? Bring it back.</b>Try the next flavour. That's what a library is for.</div>
+      <div class="way"><b>Want the real thing?</b>Go get it, or find a similar one from another local builder. I'll be glad you found your sound.</div>
+    </div>
+    <div class="about pad">
+      <div><h2>Why I do this</h2><p>Pedals are for sparking joy in making music with a tone you love. I build these so you can find yours without guessing from videos.</p><p>It isn't a business. Whatever comes in goes back into parts, paint and circuit boards for the next one.</p></div>
+      <div><h2>Mods and repairs</h2><p>A pedal you love that needs a little attention? I'm happy to look at through-hole pedals: parts, plus a little for my time.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="idea" id="d3">
+  <p class="why"><b>D3 · Curve first.</b> C3 without the picker: one list of row cards, the photo beside a bigger curve. Rows read well one per line on a phone. A pedal with no use for a curve says what it does in that space. Evening colours, to compare against the light ones.</p>
+  <div class="screen c3">
+    <nav><span class="brand">Rooted Audio Pedal Library</span><a>Pedals</a><a>How it works</a><a>Mods &amp; repairs</a><a>Get in touch</a></nav>
+    <div class="hero pad">
+      <h1>Hear it at home.<br>See it first.</h1>
+      <p>Every pedal here can be borrowed in Ottawa. The line on a card is how that pedal shapes your tone, with its knobs at noon.</p>
+    </div>
+    <div class="found pad">
+      <h2>Everything on the shelf</h2>
+      <div class="list" data-list="row"></div>
+    </div>
+    <div class="ways pad">
+      <div class="way"><b>Love it? Keep it.</b>It's yours if it's your sound.</div>
+      <div class="way"><b>Not quite? Bring it back.</b>Try the next flavour. That's what a library is for.</div>
+      <div class="way"><b>Want the real thing?</b>Go get it, or find a similar one from another local builder. I'll be glad you found your sound.</div>
+    </div>
+    <div class="about pad">
+      <div><h2>Why I do this</h2><p>Pedals are for sparking joy in making music with a tone you love. I build these so you can find yours without guessing from videos.</p><p>It isn't a business. Whatever comes in goes back into parts, paint and circuit boards for the next one.</p></div>
+      <div><h2>Mods and repairs</h2><p>A pedal you love that needs a little attention? I'm happy to look at through-hole pedals: parts, plus a little for my time.</p></div>
+    </div>
+  </div>
+</section>
+<script type="module" src="./ideas.ts"></script>
+</body>
+</html>

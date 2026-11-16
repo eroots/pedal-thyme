@@ -197,16 +197,31 @@ be extracted). Nothing a visitor types is sent anywhere: the form opens their ow
   physical pedal under `pedals/`: `pedal.json`, a `.pfl.json` saved from the Builder, and `photos/`
   (`main.*` first). The folder name is the pedal's id in links. `site/site.json` holds the site's
   settings: its title, the weekly fee and cap as shares of the price, and where requests go.
-- `pedal.json`: `name` (what it is based on), `alias` (its own name, then the title), `type`, `category`,
+- `show_prices: false` in `site.json` gives the site without prices or fees (they are left out of its
+  files too): it explains what each status means instead. `?prices=off` shows that on a site with prices.
+- Card photos are cropped around the pedal (`site/photo-frame.mjs`) so each sits in the same place at the
+  same size. It finds the enclosure against the backdrop: the pedal upright in the middle, a plain
+  backdrop reaching both sides. A photo it can't read that way is shown uncropped from its middle.
+- `pedal.json`: `name` (what it is based on), `alias` (its own name, then the title), `type`, `category`, `tags`,
   `summary`, `description`, `substitutions`, `price`, `weekly_fee` (else the site's share of the price,
-  to the dollar), `status` (available / on loan / sold) and `power`. `build` and `serial` are the
-  inventory's and are not published.
+  to the dollar), `status` (available / on loan / sold / on my pedalboard) and `power`. `build`, `serial` and `id` are the
+  inventory's and are not published; `"published": false` leaves a pedal out. The inventory app writes
+  these files (its Publish to Website), with its schematic as `schematic.pfl.json`, which wins over others.
 - `site/library-plugin.mjs` reads the folder into `virtual:pedals`, keeping only each schematic's name and
   drawing, and resizes the pictures with `sharp` (cached in `node_modules/.cache/pedal-site`; the camera's
   own data is dropped). It is plain JavaScript so the build doesn't need Node's type definitions.
 - The address holds the comparison, so other pages can link to it: `?pedals=big-muff,zendrive` (in
   order), `&off=zendrive` (bypassed), `&mode=stack`; `?show=big-muff` opens a pedal's details. There is no
   guitar or amp: the source is ideal and the output unloaded, so the curves are the pedals alone.
+- The pedals are one shelf in order of kind (effect type). Only kinds that shape tone get EQ curves and
+  the comparison: overdrive, distortion, fuzz, preamp and EQ (`hasCurve` in `site/kinds.ts`). Their cards
+  show the curve at noon relative to its own peak over 24 dB; a card of any other kind says what the kind
+  does instead (`KIND`), whether or not it has a schematic.
+- Its look (warm paper, teal; evening colours in dark mode) overrides the app's palette in `viewer.css`.
+  The two fonts, Barlow for headings and Literata for text (both SIL OFL), come from `@fontsource` and are built into
+  the site's own files, so the page still connects nowhere.
+- `site/ideas.html` (dev server only, `/ideas.html`) holds layout mock-ups: D3, row cards with a bigger
+  curve, is kept there as an alternative layout.
 - `site/viewer.ts` has its own small UI and reuses `board.ts`, `sim.ts`, `frontpanel.ts` and `plot.ts`;
   it does not import the app's `boardui.ts`.
 

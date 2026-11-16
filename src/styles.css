@@ -505,7 +505,7 @@ details.menu[open] > summary { border-color: var(--accent); color: var(--accent)
 .pb-strip > * + *::before { content: "→"; position: absolute; left: -21px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 16px; }
 .pb-end { display: flex; flex-direction: column; justify-content: center; gap: 6px; width: 150px; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; font-size: 13px; }
 .pb-end select { width: 100%; }
-.pb-pedal { display: flex; flex-direction: column; gap: 8px; width: 230px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); transition: opacity .15s; }
+.pb-pedal { display: flex; flex-direction: column; gap: 8px; min-width: 230px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); transition: opacity .15s; }
 .pb-pedal.off { opacity: .55; }
 .pb-pedal.off .pb-knobs { filter: grayscale(1); }
 .pb-pedal.dragging { opacity: .35; }
@@ -519,6 +519,8 @@ details.menu[open] > summary { border-color: var(--accent); color: var(--accent)
 .pb-mv:disabled { opacity: .3; cursor: default; }
 .pb-knobs { flex: 1; }
 .pb-knobs .knob { width: 64px; }
+/* A pedal is as wide as its widest row of knobs: a row never breaks in two */
+.pb-knobs .knob-row { flex-wrap: nowrap; }
 .pb-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pb-switch { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
 .pb-led { width: 9px; height: 9px; border-radius: 50%; background: var(--grid-strong); }

@@ -1,28 +1,35 @@
-// The pedal library site: what the library is, the catalogue of pedals, a board to compare or stack them,
+// The pedal library site: what the library is, the catalogue of pedals, a board to compare or stack them
+// (a panel at the bottom that stays on screen and can be hidden; on a phone it shows one pedal's controls
+// at a time),
 // and a request form. Read-only: knobs and switches change a pedal for this visit only, and the schematics
 // themselves are never shown. Nothing a visitor types leaves the page except through their own e-mail app.
 // The curves are the pedals alone: an ideal source and no load, so no guitar or amp colours them.
+// Every pedal starts with its knobs at noon, however its schematic was saved.
 // The address keeps the board (?pedals=a,b&off=b&mode=stack) and can open a pedal (?show=a).
+import '@fontsource/barlow/600.css';
+import '@fontsource/barlow/700.css';
+import '@fontsource/barlow/700-italic.css';
+import '@fontsource-variable/literata';
+import '@fontsource-variable/literata/wght-italic.css';
 import '../src/styles.css';
 import './viewer.css';
 import libraryPedals, { site, type LibraryPedal } from 'virtual:pedals';
 import logo from '../src/ui/logo/logo.svg?raw';
-import { BYPASS, LOADING_DB, isSilent, loadingOf, pedalIssues, type BoardMode, type Loading } from '../src/builder/board';
+import { BYPASS, isSilent, pedalIssues, type BoardMode } from '../src/builder/board';
 import { parseProject } from '../src/builder/files';
 import { initFrontPanel, type FrontPanel } from '../src/builder/frontpanel';
-import { impedances, simulate } from '../src/builder/sim';
-import { fmtEng } from '../src/core/units';
+import { simulate } from '../src/builder/sim';
 import { joinStages } from '../src/engine/chain';
 import type { Netlist } from '../src/engine/netlist';
 import { freqGrid } from '../src/playground/analysis';
 import { extract, type Extraction } from '../src/schematic/extract';
 import type { Schematic } from '../src/schematic/types';
+import { KIND, hasCurve, shape, spark } from './kinds';
 import { PLOT_MARGIN, cssVar, drawPlot, magRange, type PlotSeries } from '../src/ui/plot';
 
 const $ = <T extends HTMLElement = HTMLInputElement>(sel: string): T => document.querySelector(sel) as T;
 const esc = (s: unknown): string =>
   String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-const fmtDb = (x: number) => (isFinite(x) ? `${x >= 0 ? '+' : ''}${x.toFixed(1)} dB` : '—');
 const listNames = (ns: string[]) => (ns.length > 1 ? `${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}` : ns[0] ?? '');
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const RANGE: [number, number] = [20, 20000];
@@ -32,33 +39,64 @@ const FREQS = freqGrid(...RANGE, 300);
 /** A pedal that has a schematic, so it can go on the board. */
 interface Pedal {
   slug: string; name: string;
-  /** As published, and as the visitor has set its knobs. */
+  /** With its knobs at noon, and as the visitor has set them. */
   initial: Schematic; doc: Schematic;
-  ex: Extraction;
+  /** The circuit as the visitor has set it, and at noon. */
+  ex: Extraction; noon: Extraction;
   /** It can't be shown: its schematic has errors, or nothing gets from its input to its output. */
   broken: boolean;
 }
-/** A catalogue entry: every pedal has one, with or without a schematic. */
-interface Entry { info: LibraryPedal; pedal: Pedal | null }
+/** A catalogue entry: every pedal has one, with or without a schematic. `curve`: its shape at noon, for its card. */
+interface Entry { info: LibraryPedal; pedal: Pedal | null; curve: number[] | null }
 /** A pedal's own name if it has one (then what it is based on is said beside it), else what it is. */
 const titleOf = (info: LibraryPedal) => info.alias || info.name;
 const basedOn = (info: LibraryPedal) => (info.alias && info.name !== info.alias ? info.name : '');
 const fake = (netlist: Netlist): Extraction => ({ netlist, pinNet: new Map(), nets: new Map(), issues: [] });
 const isBroken = (ex: Extraction): boolean => pedalIssues(ex).errors.length > 0 || isSilent(simulate(ex, [], freqGrid(...RANGE, 40), null).out.mag);
+/**
+ * The pedal with every knob at noon: where a schematic's knobs were left when it was saved says nothing
+ * about the pedal. Trimpots are set once inside the box, and switches have no middle, so both stay.
+ */
+const atNoon = (doc: Schematic): Schematic => ({
+  ...doc,
+  parts: doc.parts.map(p => ((p.kind === 'POT' || p.kind === 'RHEO') && !p.props?.trim ? { ...p, props: { ...p.props, turn: 0.5 } } : p)),
+});
 function pedalOf(info: LibraryPedal): Pedal | null {
-  if (!info.project) return null;
+  // Only the kinds that shape tone get curves (kinds.ts), whatever files a pedal has.
+  if (!info.project || !hasCurve(info.type)) return null;
   try {
-    const p = parseProject(JSON.stringify(info.project)), ex = extract(p.schematic);
-    return { slug: info.slug, name: titleOf(info), initial: p.schematic, doc: p.schematic, ex, broken: isBroken(ex) };
+    const doc = atNoon(parseProject(JSON.stringify(info.project)).schematic), ex = extract(doc);
+    return { slug: info.slug, name: titleOf(info), initial: doc, doc, ex, noon: ex, broken: isBroken(ex) };
   } catch (err) {
     console.warn(`${info.slug}: its schematic couldn't be read: ${(err as Error).message}`);
     return null;
   }
 }
-const STATUS = { available: 'Available', loan: 'Out on loan', sold: 'Sold' } as const;
-const STATUS_ORDER = ['available', 'loan', 'sold'];
-const entries: Entry[] = libraryPedals.map(info => ({ info, pedal: pedalOf(info) }))
-  .sort((a, b) => STATUS_ORDER.indexOf(a.info.status) - STATUS_ORDER.indexOf(b.info.status) || titleOf(a.info).localeCompare(titleOf(b.info)));
+const STATUS = { available: 'Available', loan: 'Out on loan', pedalboard: 'On my pedalboard', sold: 'Sold' } as const;
+const STATUS_ORDER = ['available', 'loan', 'pedalboard', 'sold'];
+/** It can be borrowed or bought as it is (now, or once it's back). */
+const forLoan = (info: LibraryPedal) => info.status === 'available' || info.status === 'loan';
+/**
+ * With prices, the page explains borrowing by the week and shows each pedal's price and fee. Without
+ * (site.json's show_prices, or ?prices=off to see how it looks), it says what each status means instead.
+ */
+const priced = site.show_prices && new URLSearchParams(location.search).get('prices') !== 'off';
+for (const el of document.querySelectorAll<HTMLElement>(`[data-prices="${priced ? 'off' : 'on'}"]`)) el.remove();
+const CARD_FREQS = freqGrid(...RANGE, 120);
+const unsorted: Entry[] = libraryPedals.map(info => {
+  const pedal = pedalOf(info);
+  return {
+    info: priced ? info : { ...info, price: null, weekly: null }, pedal,
+    curve: pedal && !pedal.broken ? shape(simulate(pedal.noon, [], CARD_FREQS, null).out.mag) : null,
+  };
+});
+/** The kinds of effect in the library: those with curves first, and the fullest first among them. */
+const ofKind = (kind: string) => unsorted.filter(e => e.info.type === kind).length;
+const kinds = [...new Set(unsorted.map(e => e.info.type))]
+  .sort((a, b) => Number(hasCurve(b)) - Number(hasCurve(a)) || ofKind(b) - ofKind(a) || a.localeCompare(b));
+/** One shelf, a kind at a time; within a kind, what can be had now comes first. */
+const entries = unsorted.sort((a, b) => kinds.indexOf(a.info.type) - kinds.indexOf(b.info.type) ||
+  STATUS_ORDER.indexOf(a.info.status) - STATUS_ORDER.indexOf(b.info.status) || titleOf(a.info).localeCompare(titleOf(b.info)));
 const entryOf = new Map(entries.map(e => [e.info.slug, e]));
 const bySlug = new Map(entries.flatMap(e => (e.pedal ? [[e.info.slug, e.pedal] as const] : [])));
 
@@ -88,6 +126,24 @@ const links = [
 ].filter(Boolean).join(' · ');
 $<HTMLElement>('#sLinks').innerHTML = links;
 
+/* ---------- Light or dark ---------- */
+type Theme = 'light' | 'dark';
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+const themeBtn = $<HTMLButtonElement>('#sTheme');
+/** The visitor's choice if they have made one (kept on their device), else their device's setting. */
+function chosenTheme(): Theme | null {
+  try { const t = localStorage.getItem('theme'); return t === 'light' || t === 'dark' ? t : null; } catch { return null; }
+}
+const isDark = () => document.documentElement.dataset.theme === 'dark';
+function setTheme(theme: Theme): void {
+  document.documentElement.dataset.theme = theme;
+  const other = theme === 'dark' ? 'light' : 'dark';
+  themeBtn.textContent = theme === 'dark' ? '☀' : '☾';
+  themeBtn.title = `Switch to ${other} colours`;
+  themeBtn.setAttribute('aria-label', themeBtn.title);
+}
+setTheme(chosenTheme() ?? (systemDark.matches ? 'dark' : 'light'));
+
 /* ---------- The board, kept in the address ---------- */
 interface Slot { pedal: Pedal; on: boolean }
 const board: { slots: Slot[]; mode: BoardMode } = { slots: [], mode: 'compare' };
@@ -108,6 +164,7 @@ function writeUrl(): void {
   const off = board.slots.filter(s => !s.on).map(s => s.pedal.slug);
   if (off.length) q.set('off', off.join(','));
   if (board.mode === 'stack') q.set('mode', 'stack');
+  if (!priced && site.show_prices) q.set('prices', 'off');
   const text = q.toString().replace(/%2C/g, ',');
   try { history.replaceState(null, '', (text ? `?${text}` : location.pathname) + location.hash); } catch { /* e.g. opened as a file */ }
 }
@@ -120,43 +177,50 @@ const onBoard = (p: Pedal | null) => !!p && board.slots.some(s => s.pedal === p)
 const compareButton = (e: Entry) => (e.pedal
   ? `<button data-toggle aria-pressed="${onBoard(e.pedal)}" title="${onBoard(e.pedal) ? 'Take it out of the comparison' : 'Add its curve to the comparison'}">${onBoard(e.pedal) ? '✓ Comparing' : 'Compare'}</button>`
   : '');
-const tags = (info: LibraryPedal) => [info.category, info.type].filter(Boolean).map(t => `<span class="v-tag">${esc(t)}</span>`).join('');
+const tags = (info: LibraryPedal) => (info.category ? `<span class="v-tag made">${esc(info.category)}</span>` : '') + (info.type ? `<span class="v-tag">${esc(info.type)}</span>` : '') +
+  // A tag that only repeats the maker or the effect type says nothing new.
+  info.tags.filter(t => ![info.category, info.type].some(x => x.toLowerCase() === t.toLowerCase())).map(t => `<span class="v-tag word">${esc(t)}</span>`).join('');
 const statusBadge = (info: LibraryPedal) => `<span class="v-status ${info.status}">${STATUS[info.status]}</span>`;
 function priceLine(info: LibraryPedal): string {
   const weekly = weeklyOf(info);
   if (info.price === null || weekly === null) return '';
-  return `<p class="v-price"><b>${money(info.price)}</b>${info.status === 'sold' ? '' : ` <span>or ${money(weekly)} a week to borrow</span>`}</p>`;
+  const rest = forLoan(info) ? `or ${money(weekly)} a week to borrow` : info.status === 'pedalboard' ? 'to have one built' : '';
+  return `<p class="v-price"><b>${money(info.price)}</b>${rest ? ` <span>${rest}</span>` : ''}</p>`;
 }
-const filters = { category: $<HTMLSelectElement>('#fCategory'), type: $<HTMLSelectElement>('#fType'), status: $<HTMLSelectElement>('#fStatus') };
-for (const key of ['category', 'type'] as const) {
-  const values = [...new Set(entries.map(e => e.info[key]).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  filters[key].innerHTML = `<option value="">Any</option>${values.map(v => `<option>${esc(v)}</option>`).join('')}`;
+const words = (info: LibraryPedal) => info.tags.filter(t => ![info.category, info.type].some(x => x.toLowerCase() === t.toLowerCase()));
+/**
+ * The band under a card's photo: the pedal's EQ curve, or for a kind that a curve says nothing about, what
+ * that kind does. Every card has one, so they line up along a row.
+ */
+function band(e: Entry): string {
+  if (e.curve) return `<div class="v-eq">${spark(e.curve)}</div>`;
+  return `<div class="v-eq"><p class="v-says">${esc(hasCurve(e.info.type) ? 'Curve to come' : KIND[e.info.type] ?? '')}</p></div>`;
 }
-const matches = (info: LibraryPedal) => (['category', 'type', 'status'] as const).every(k => !filters[k].value || info[k] === filters[k].value);
+$<HTMLElement>('#sCount').textContent = entries.length
+  ? 'The EQs below show how a pedal shapes your tone with the knobs at noon. Hit ‘Compare’ to see the full range of tones.'
+  : 'No pedals yet.';
 function renderLibrary(): void {
-  const list = entries.filter(e => matches(e.info));
-  $<HTMLElement>('#sCount').textContent = list.length === entries.length ? plural(entries.length, 'pedal') : `${list.length} of ${plural(entries.length, 'pedal')}`;
-  libEl.innerHTML = list.length
-    ? list.map(e => {
-      const { info } = e, pic = info.photos[0]?.thumb, from = basedOn(info);
-      return `<article class="v-card ${info.status}" data-slug="${esc(info.slug)}">
-        <button class="v-photo" data-show aria-label="${esc(titleOf(info))}: details">${pic ? `<img src="${esc(pic.src)}" width="${pic.width}" height="${pic.height}" alt="" loading="lazy">` : '<span>No picture yet</span>'}${statusBadge(info)}</button>
-        <div class="v-card-body">
-          <h3>${esc(titleOf(info))}</h3>
-          ${from ? `<p class="v-based">Based on the ${esc(from)}</p>` : ''}
-          <div class="v-tags">${tags(info)}</div>
-          ${info.summary ? `<p class="v-summary">${esc(info.summary)}</p>` : ''}
-          ${priceLine(info)}
-          <div class="v-card-actions"><button class="primary" data-show>Details</button>${compareButton(e)}</div>
-        </div>
-      </article>`;
-    }).join('')
-    : `<p class="hint">${entries.length ? 'No pedals match those filters.' : 'No pedals yet.'}</p>`;
+  libEl.innerHTML = entries.map(e => {
+    const { info } = e, pic = info.photos[0]?.thumb, from = basedOn(info), ws = words(info);
+    return `<article class="v-card ${info.status}" data-slug="${esc(info.slug)}">
+      <button class="v-photo" data-show aria-label="${esc(titleOf(info))}: details">${pic ? `<img src="${esc(pic.src)}" width="${pic.width}" height="${pic.height}" alt="" loading="lazy">` : '<span>No picture yet</span>'}${statusBadge(info)}</button>
+      ${band(e)}
+      <div class="v-card-body">
+        ${info.type ? `<span class="v-kind">${esc(info.type)}</span>` : ''}
+        <h3>${esc(titleOf(info))}</h3>
+        ${from ? `<p class="v-based">Based on the ${esc(from)}</p>` : ''}
+        ${ws.length ? `<p class="v-words">${ws.map(esc).join(' · ')}</p>` : ''}
+        ${priceLine(info)}
+        <div class="v-card-actions"><button class="primary" data-show>Details</button>${compareButton(e)}</div>
+      </div>
+    </article>`;
+  }).join('');
 }
-for (const sel of Object.values(filters)) sel.addEventListener('change', renderLibrary);
 function toggle(pedal: Pedal): void {
   const i = board.slots.findIndex(s => s.pedal === pedal);
-  if (i >= 0) board.slots.splice(i, 1); else board.slots.push({ pedal, on: true });
+  if (i >= 0) board.slots.splice(i, 1); else { board.slots.push({ pedal, on: true }); current = pedal; }
+  // The first pedal brings the panel up where there is room for it; on a phone it would cover the cards.
+  if (i < 0 && board.slots.length === 1 && roomy.matches) setDock(true);
   changed();
 }
 libEl.addEventListener('click', e => {
@@ -165,31 +229,55 @@ libEl.addEventListener('click', e => {
   if (el.closest('[data-toggle]') && entry.pedal) toggle(entry.pedal);
   else if (el.closest('[data-show]')) showDetails(entry);
 });
-// On a phone the comparison is well below the cards: say that something was added, and where.
-const tray = document.createElement('a');
-tray.className = 's-tray';
-tray.href = '#compare';
-document.body.append(tray);
-function renderTray(): void {
-  const n = board.slots.length;
-  tray.hidden = !n;
-  tray.textContent = `Comparing ${plural(n, 'pedal')} · see the curves ↓`;
-}
-new IntersectionObserver(([x]) => tray.classList.toggle('there', x.isIntersecting)).observe($<HTMLElement>('#compare'));
-
 /* ---------- A pedal's details ---------- */
 const dlg = $<HTMLDialogElement>('#vDetail');
 let shown: Entry | null = null;
 const paragraphs = (text: string) => text.split(/\n\s*\n/).map(p => `<p>${esc(p.trim())}</p>`).join('');
 function facts(info: LibraryPedal): string {
   const weekly = weeklyOf(info), rows: [string, string][] = [];
-  if (info.price !== null) rows.push(['Price', `${money(info.price)} <span>(also the deposit to borrow it)</span>`]);
-  if (info.price !== null && weekly !== null && info.status !== 'sold') {
+  if (info.price !== null) rows.push(['Price', `${money(info.price)} <span>${forLoan(info) ? '(also the deposit to borrow it)' : info.status === 'pedalboard' ? '(to have one built for you)' : ''}</span>`]);
+  if (info.price !== null && weekly !== null && forLoan(info)) {
     rows.push(['To borrow', `${money(weekly)} a week`]);
     rows.push(['Yours after', `${plural(capWeeks(info.price, weekly), 'week')} <span>(or sooner, if you decide to keep it)</span>`]);
   }
   if (info.power) rows.push(['Power', esc(info.power)]);
   return rows.length ? `<dl class="v-facts">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : '';
+}
+/**
+ * A pedal's pictures, one at a time: the main one first, the rest a swipe or an arrow away. The strip
+ * scrolls sideways and snaps to each picture, so swiping needs no code; the arrows scroll it.
+ */
+let photoAt = 0;
+function gallery(info: LibraryPedal): string {
+  const n = info.photos.length, name = esc(titleOf(info));
+  if (!n) return '';
+  return `<div class="v-gallery"><div class="v-photos"${n > 1 ? ' tabindex="0" aria-label="Photos: swipe or use the arrows"' : ''}>${info.photos.map((p, i) =>
+    `<div class="v-slide"><img src="${esc(p.full.src)}" width="${p.full.width}" height="${p.full.height}" alt="${name}${n > 1 ? `, photo ${i + 1} of ${n}` : ''}"${i ? ' loading="lazy"' : ''}></div>`).join('')}</div>` +
+    (n > 1 ? `<button class="v-arrow prev" data-step="-1" aria-label="Previous photo">‹</button><button class="v-arrow next" data-step="1" aria-label="Next photo">›</button><span class="v-count" aria-hidden="true"></span>` : '') + '</div>';
+}
+const photoStrip = () => document.querySelector<HTMLElement>('#vDetailBody .v-photos');
+function showPhoto(i: number, smooth = true): void {
+  const strip = photoStrip(), n = shown?.info.photos.length ?? 0;
+  if (!strip || !n) return;
+  photoAt = ((i % n) + n) % n;   // past the last one comes back round to the first
+  strip.scrollTo({ left: photoAt * strip.clientWidth, behavior: smooth ? 'smooth' : 'auto' });
+  photoCount();
+}
+function photoCount(): void {
+  const count = document.querySelector('#vDetailBody .v-count');
+  if (count && shown) count.textContent = `${photoAt + 1} / ${shown.info.photos.length}`;
+}
+/** After the details are drawn: follow swipes, and stay on the picture that was showing. */
+function wireGallery(): void {
+  const strip = photoStrip();
+  if (!strip) return;
+  strip.addEventListener('scroll', () => {
+    if (strip.clientWidth) { photoAt = Math.round(strip.scrollLeft / strip.clientWidth); photoCount(); }
+  }, { passive: true });
+  strip.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); showPhoto(photoAt + (e.key === 'ArrowRight' ? 1 : -1)); }
+  });
+  showPhoto(photoAt, false);
 }
 function renderDetails(): void {
   if (!shown) return;
@@ -198,40 +286,51 @@ function renderDetails(): void {
     `<div class="v-detail-top"><h2 id="vDetailName">${esc(titleOf(info))}</h2>${statusBadge(info)}</div>` +
     (from ? `<p class="v-based">Based on the ${esc(from)}</p>` : '') +
     `<div class="v-tags">${tags(info)}</div>` +
-    (info.photos.length ? `<div class="v-photos">${info.photos.map(p => `<img src="${esc(p.full.src)}" width="${p.full.width}" height="${p.full.height}" alt="${esc(titleOf(info))}" loading="lazy">`).join('')}</div>` : '') +
+    gallery(info) +
     (info.summary ? `<p class="v-lead">${esc(info.summary)}</p>` : '') +
     (info.description ? paragraphs(info.description) : '') +
+    (info.status === 'pedalboard' ? '<p class="v-note">This one lives on my own pedalboard. You can borrow it for a short while, but if you want one to keep I\u2019d rather build you one than give mine up.</p>'
+      : !priced && !forLoan(info) ? '<p class="v-note">This one is sold. If you\u2019d like one, get in touch and I can build another.</p>'
+      : !priced && info.status === 'loan' ? '<p class="v-note">This one is out on loan. Ask about it for when it\u2019s back, or I can build another.</p>' : '') +
     facts(info) +
-    (info.substitutions.length ? `<h3>Where it differs from the original</h3><ul>${info.substitutions.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '') +
-    (pedal && !pedal.broken ? '<h3>Its EQ curve</h3><canvas id="vDetailPlot"></canvas><p class="hint">With its knobs at their saved settings. Tap Compare to turn them yourself.</p>' : '') +
-    `<div class="v-card-actions">${info.status === 'sold' ? '' : '<button class="primary" data-ask>Ask about this pedal</button>'}${compareButton(shown)}</div>`;
+    (info.substitutions.length ? `<h3>Where it differs from the original</h3><ul>${info.substitutions.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="v-spec">✓ Built 100% to spec</p>') +
+    (pedal && !pedal.broken ? '<h3>Its EQ curve</h3><canvas id="vDetailPlot"></canvas><p class="hint">With its knobs at noon. Tap Compare to turn them yourself.</p>' : '') +
+    `<div class="v-card-actions">${info.status === 'sold' ? '<button class="primary" data-ask>Ask me to build one</button>' : '<button class="primary" data-ask>Ask about this pedal</button>'}${compareButton(shown)}</div>`;
+  wireGallery();
   drawDetail();
 }
 function drawDetail(): void {
   const canvas = document.querySelector<HTMLCanvasElement>('#vDetailPlot'), pedal = shown?.pedal;
   if (!canvas || !pedal || !canvas.clientWidth) return;
-  const mag = simulate(pedal.ex, [], FREQS, null).out.mag, [y0, y1] = magRange([mag]);
+  const mag = simulate(pedal.noon, [], FREQS, null).out.mag, [y0, y1] = magRange([mag]);
   drawPlot(canvas, { freqs: FREQS, fr: RANGE, y0, y1, step: (y1 - y0) > 48 ? 12 : 6, unit: '', series: [{ vals: mag, color: cssVar('--accent'), width: 2.2 }] });
 }
 function showDetails(entry: Entry): void {
   shown = entry;
+  photoAt = 0;
   renderDetails();
   dlg.showModal();
   dlg.scrollTop = 0;
+  showPhoto(0, false);
   drawDetail();
 }
 dlg.addEventListener('click', e => {
   const el = e.target as HTMLElement;
   // The dialog itself is only hit outside its content: on the backdrop.
   if (el === dlg || el.closest('[data-close]')) dlg.close();
+  else if (el.closest('[data-step]')) showPhoto(photoAt + +el.closest<HTMLElement>('[data-step]')!.dataset.step!);
   else if (el.closest('[data-toggle]') && shown?.pedal) toggle(shown.pedal);
-  else if (el.closest('[data-ask]') && shown) { const { info } = shown; dlg.close(); ask(info.status === 'available' ? 'borrow' : 'other', info.slug); }
+  else if (el.closest('[data-ask]') && shown) { const { info } = shown; dlg.close(); ask('try', info); }
 });
 dlg.addEventListener('close', () => { shown = null; });
 
 /* ---------- The strip: the pedals in signal order ---------- */
-const strip = $<HTMLElement>('#vStrip');
+const strip = $<HTMLElement>('#vStrip'), tabs = $<HTMLElement>('#vTabs');
 const panels = new Map<Pedal, FrontPanel>();
+/** On a phone only one pedal's controls show at a time: this one. */
+let current: Pedal | null = null;
+/** Wide enough to show every pedal's controls in a row. */
+const roomy = matchMedia('(min-width: 720px)');
 function setDoc(pedal: Pedal, doc: Schematic): void {
   pedal.doc = doc;
   pedal.ex = extract(doc);
@@ -241,13 +340,16 @@ function setDoc(pedal: Pedal, doc: Schematic): void {
 function renderStrip(): void {
   panels.clear();
   const n = board.slots.length;
-  strip.innerHTML = board.slots.map(({ pedal: p, on }, i) => `<div class="pb-pedal${on ? '' : ' off'}" data-i="${i}">
+  if (!board.slots.some(s => s.pedal === current)) current = board.slots[n - 1]?.pedal ?? null;
+  tabs.hidden = n < 2;
+  tabs.innerHTML = board.slots.map(({ pedal: p, on }, i) => `<button data-tab="${i}" aria-pressed="${p === current}"${on ? '' : ' class="off"'}>${esc(p.name)}</button>`).join('');
+  strip.innerHTML = board.slots.map(({ pedal: p, on }, i) => `<div class="pb-pedal${on ? '' : ' off'}${p === current ? ' cur' : ''}" data-i="${i}">
         <div class="pb-top"><b class="pb-name" title="${esc(p.name)}">${esc(p.name)}</b>${p.broken ? '<span class="pb-issues error" title="This pedal’s schematic isn’t complete, so it can’t be shown yet.">✕ not ready</span>' : ''}
           <button class="pb-mv" data-mv="-1" ${i ? '' : 'disabled'} aria-label="Move earlier" title="Earlier in the chain">‹</button><button class="pb-mv" data-mv="1" ${i < n - 1 ? '' : 'disabled'} aria-label="Move later" title="Later in the chain">›</button>
           <button class="pb-x" data-remove aria-label="Take out of the comparison" title="Take out of the comparison">×</button></div>
         <div class="pb-knobs"></div>
         <div class="pb-bottom"><button class="pb-switch" data-switch aria-pressed="${on}" title="Footswitch: ${on ? 'on (click to bypass)' : 'bypassed (click to switch on)'}"><span class="pb-led"></span>${on ? 'On' : 'Bypassed'}</button>
-          <button class="pb-reset" data-reset title="Put its knobs and switches back as they were">Reset</button></div>
+          <button class="pb-reset" data-reset title="Put its knobs back at noon, and its switches as they were">Reset</button></div>
       </div>`).join('');
   board.slots.forEach(({ pedal }, i) => {
     const root = strip.querySelector<HTMLElement>(`.pb-pedal[data-i="${i}"] .pb-knobs`)!;
@@ -272,45 +374,59 @@ strip.addEventListener('click', e => {
   } else return;
   changed();
 });
+tabs.addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]');
+  if (!b) return;
+  current = board.slots[+b.dataset.tab!].pedal;
+  for (const [i, { pedal }] of board.slots.entries()) {
+    tabs.children[i].setAttribute('aria-pressed', String(pedal === current));
+    strip.children[i].classList.toggle('cur', pedal === current);
+  }
+});
 /** The set of pedals, their order or their footswitches changed. */
-function changed(): void { writeUrl(); renderLibrary(); renderDetails(); renderTray(); renderStrip(); schedule(); }
+function changed(): void { writeUrl(); renderLibrary(); renderDetails(); renderDock(); renderStrip(); schedule(); }
+
+/* ---------- The panel the board lives in: open or closed ---------- */
+const dockBar = $<HTMLButtonElement>('#vDockBar');
+const dockOpen = () => document.body.classList.contains('cmp-open');
+function renderDock(): void {
+  const n = board.slots.length;
+  $<HTMLElement>('#vDockTitle').textContent = n ? `Comparing ${plural(n, 'pedal')}` : 'Compare pedals';
+  $<HTMLElement>('#vDockDo').textContent = dockOpen() ? 'Hide' : n ? 'Show the curves' : 'Show';
+}
+function setDock(open: boolean): void {
+  document.body.classList.toggle('cmp-open', open);
+  dockBar.setAttribute('aria-expanded', String(open));
+  renderDock();
+  if (open) draw();
+}
+dockBar.addEventListener('click', () => setDock(!dockOpen()));
+// The page ends below the panel, however tall it is, so nothing is stuck behind it.
+const dock = $<HTMLElement>('#compare');
+new ResizeObserver(() => document.documentElement.style.setProperty('--dock-h', `${dock.offsetHeight}px`)).observe(dock);
+// "Compare" in the top bar opens the panel: there is no section to scroll to.
+document.addEventListener('click', e => {
+  if (!(e.target as HTMLElement).closest('a[href="#compare"]')) return;
+  e.preventDefault();
+  setDock(true);
+});
 
 /* ---------- Response ---------- */
 interface Line { label: string; color: string; mag: number[]; dash?: boolean }
 let lines: Line[] = [], hoverF: number | null = null, rafId = 0;
 const schedule = () => { cancelAnimationFrame(rafId); rafId = requestAnimationFrame(compute); };
 const lineColor = (i: number, n: number) => {
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-  return `hsl(${Math.round(190 + 120 * (n > 1 ? i / (n - 1) : 0))}, 70%, ${dark ? 62 : 44}%)`;
+  return `hsl(${Math.round(190 + 120 * (n > 1 ? i / (n - 1) : 0))}, 70%, ${isDark() ? 62 : 44}%)`;
 };
-const k1 = (f: number) => { let k = 0; for (let i = 1; i < FREQS.length; i++) if (Math.abs(Math.log(FREQS[i] / f)) < Math.abs(Math.log(FREQS[k] / f))) k = i; return k; };
-const at = (v: number[], f: number) => fmtDb(v[k1(f)]);
 const warn = (text: string) => `<span class="pb-warn">⚠ ${esc(text)}</span>`;
 
-function loadingNote(l: Loading): string {
-  const db = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(1)} dB`;
-  return `In this order ${l.to} loads ${l.from}'s output (${fmtEng(l.zin, 'Ω')} input on a ${fmtEng(l.zout, 'Ω')} output): ${db(l.at1k)} at 1 kHz.` +
-    (l.spread >= LOADING_DB ? ` It changes the tone too, most at ${fmtEng(l.worstF, 'Hz')} (${db(l.worst)}).` : '') + ' Try them the other way round.';
-}
-/** Pedals whose input drags down the previous pedal's output (see the app's pedalboard). */
-function loadings(on: Slot[], after: number[][]): Loading[] {
-  const out: Loading[] = [];
-  for (let k = 0; k + 1 < on.length; k++) {
-    const { netlist } = joinStages(on.slice(0, k + 1).map(s => s.pedal.ex.netlist));
-    const unloaded = simulate(fake(netlist), [], FREQS, null).out.mag;
-    const from = on[k].pedal, to = on[k + 1].pedal;
-    const l = loadingOf(from.name, to.name, FREQS, after[k], unloaded, impedances(from.ex, 1000).zout, impedances(to.ex, 1000).zin);
-    if (l) out.push(l);
-  }
-  return out;
-}
 function compute(): void {
   const on = live(), msg = $('#vMsg');
   const notReady = board.slots.filter(s => s.on && s.pedal.broken).map(s => s.pedal.name);
   const notes = notReady.length ? warn(`${listNames(notReady)} ${notReady.length > 1 ? 'aren’t' : 'isn’t'} ready to be shown yet.`) : '';
   if (board.mode === 'compare') {
     lines = on.map((s, i) => ({ label: s.pedal.name, color: lineColor(i, on.length), mag: simulate(s.pedal.ex, [], FREQS, null).out.mag }));
-    msg.innerHTML = (lines.length ? `Each pedal on its own: ${lines.map(l => `${esc(l.label)} ${at(l.mag, 1000)} at 1 kHz`).join(' · ')}.` : board.slots.length ? 'Switch a pedal on to see its curve.' : '') + notes;
+    msg.innerHTML = (lines.length || !board.slots.length ? '' : 'Switch a pedal on to see its curve.') + notes;
   } else {
     const names = on.map(s => s.pedal.name);
     const joined = on.length ? joinStages(on.map(s => s.pedal.ex.netlist)) : { netlist: BYPASS, outputs: [] };
@@ -320,17 +436,25 @@ function compute(): void {
       ...($('#vStages').checked ? res.probes.map(p => ({ label: p.ref, color: p.color, mag: p.mag, dash: true })) : []),
       { label: 'All together', color: cssVar('--accent'), mag: res.out.mag },
     ];
-    const route = names.length ? names.map(esc).join(' → ') : 'Everything bypassed';
-    msg.innerHTML = `${route}. Output: ${at(res.out.mag, 100)} at 100 Hz · ${at(res.out.mag, 1000)} at 1 kHz · ${at(res.out.mag, 5000)} at 5 kHz.` +
-      notes + loadings(on, res.probes.map(p => p.mag)).map(l => warn(loadingNote(l))).join('');
+    msg.innerHTML = (names.length || !board.slots.length ? '' : 'Everything is bypassed.') + notes;
   }
+  msg.hidden = !msg.innerHTML;
   draw();
 }
 const cv = $<HTMLCanvasElement>('#vPlot');
+/** Fix scale: the dB range kept while it's ticked, so a curve moves when a knob turns, not the scale. */
+let locked: [number, number] | null = null;
+const fix = $('#vFix');
+fix.addEventListener('change', () => {
+  locked = fix.checked && lines.length ? magRange(lines.map(l => l.mag)) : null;
+  fix.checked = !!locked;
+  draw();
+});
 function draw(): void {
   if (!lines.length) { cv.getContext('2d')?.clearRect(0, 0, cv.width, cv.height); $('#vLegend').innerHTML = ''; return; }
+  if (!cv.clientWidth) return;   // the panel is closed: it is drawn when it opens
   const series: PlotSeries[] = lines.map(l => ({ vals: l.mag, color: l.color, width: l.dash ? 1.6 : 2.2, label: l.label, ...(l.dash ? { dash: [5, 3] } : {}) }));
-  const [y0, y1] = magRange(series.map(s => s.vals));
+  const [y0, y1] = locked ?? magRange(series.map(s => s.vals));
   drawPlot(cv, { freqs: FREQS, fr: RANGE, y0, y1, step: (y1 - y0) > 48 ? 12 : 6, unit: '', hoverF, series });
   $('#vLegend').innerHTML = lines.map(l => `<span><span class="sw" style="background:${l.dash ? `repeating-linear-gradient(90deg, ${l.color} 0 4px, transparent 4px 7px)` : l.color}"></span>${esc(l.label)}</span>`).join('');
 }
@@ -341,7 +465,12 @@ cv.addEventListener('pointermove', e => {
 });
 cv.addEventListener('pointerleave', () => { hoverF = null; draw(); });
 new ResizeObserver(() => { draw(); drawDetail(); }).observe(cv);
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { schedule(); drawDetail(); });
+themeBtn.addEventListener('click', () => {
+  const theme: Theme = isDark() ? 'light' : 'dark';
+  try { localStorage.setItem('theme', theme); } catch { /* not kept, then */ }
+  setTheme(theme); schedule(); drawDetail();
+});
+systemDark.addEventListener('change', () => { if (!chosenTheme()) { setTheme(systemDark.matches ? 'dark' : 'light'); schedule(); drawDetail(); } });
 
 /* ---------- Side by side / stacked, and sharing ---------- */
 function renderMode(): void {
@@ -360,56 +489,41 @@ $('#vShare').addEventListener('click', async () => {
 });
 
 /* ---------- Getting in touch ---------- */
-type Want = 'borrow' | 'buy' | 'mod' | 'other';
-const WANT: Record<Want, string> = { borrow: 'Borrow a pedal', buy: 'Buy a pedal', mod: 'A mod or repair', other: 'A question' };
+type Want = 'try' | 'mod' | 'other';
+const WANT: Record<Want, string> = { try: 'Try a pedal', mod: 'Mods or repairs', other: 'Anything else' };
 const form = $<HTMLFormElement>('#sForm'), wantEl = $<HTMLSelectElement>('#fWant'), formMsg = $<HTMLElement>('#sFormMsg');
-const forRequest = entries.filter(e => e.info.status !== 'sold');
-$<HTMLElement>('#fPedals').innerHTML = forRequest.map(e =>
-  `<label><input type="checkbox" name="pedal" value="${esc(e.info.slug)}"> ${esc(titleOf(e.info))}${e.info.status === 'loan' ? ' <span class="hint">(out on loan)</span>' : ''}</label>`).join('');
+const noteEl = form.querySelector<HTMLTextAreaElement>('textarea[name="note"]')!;
 function renderForm(): void {
-  const want = wantEl.value as Want, pedals = want === 'borrow' || want === 'buy';
-  $<HTMLElement>('#fPedalsSet').hidden = !pedals || !forRequest.length;
-  $<HTMLElement>('#fWhenL').hidden = !pedals;
-  $<HTMLElement>('#fNoteLabel').textContent = want === 'mod' ? 'Which pedal is it, and what would you like done?' : want === 'other' ? 'Your question' : 'Anything else?';
+  const want = wantEl.value as Want;
+  noteEl.placeholder = want === 'try' ? 'Which pedal, and when could you pick it up?' : want === 'mod' ? 'Which pedal is it, and what would you like done?' : '';
   formMsg.textContent = '';
 }
 wantEl.addEventListener('change', renderForm);
-/** Take the visitor to the form, set up for what they asked about. */
-function ask(want: Want, slug?: string): void {
+/** Take the visitor to the form, set up for what they asked about: a pedal starts their message for them. */
+function ask(want: Want, about?: LibraryPedal): void {
   wantEl.value = want;
   renderForm();
-  if (slug) for (const box of form.querySelectorAll<HTMLInputElement>('input[name="pedal"]')) if (box.value === slug) box.checked = true;
+  if (about && !noteEl.value.trim()) {
+    noteEl.value = about.status === 'sold' ? `I'd like to ask about having a ${titleOf(about)} built. ` : `I'd like to try the ${titleOf(about)}. `;
+  }
   $<HTMLElement>('#contact').scrollIntoView();
   form.querySelector<HTMLInputElement>('input[name="name"]')!.focus({ preventScroll: true });
 }
-document.addEventListener('click', e => {
-  const b = (e.target as HTMLElement).closest<HTMLElement>('main [data-ask]');
-  if (b) ask(b.dataset.ask as Want);
-});
 /** The request as plain text, or what is missing from it. */
 function request(): { subject: string; body: string } | { missing: string } {
   const data = new FormData(form), get = (k: string) => String(data.get(k) ?? '').trim();
-  const want = wantEl.value as Want, pedals = want === 'borrow' || want === 'buy';
-  const picked = pedals ? data.getAll('pedal').map(s => entryOf.get(String(s))).filter((e): e is Entry => !!e) : [];
+  const want = wantEl.value as Want;
   if (!get('name')) return { missing: 'Add your name.' };
   if (!get('contact')) return { missing: 'Add an e-mail address or phone number so I can reply.' };
-  if (pedals && forRequest.length && !picked.length) return { missing: 'Pick at least one pedal.' };
-  if (!pedals && !get('note')) return { missing: want === 'mod' ? 'Say which pedal it is and what you would like done.' : 'Add your question.' };
-  const body = [
-    `Name: ${get('name')}`,
-    `Reach me at: ${get('contact')}`,
-    `I'd like: ${WANT[want]}`,
-    ...(picked.length ? [`Pedal${picked.length > 1 ? 's' : ''}: ${picked.map(e => titleOf(e.info)).join(', ')}`] : []),
-    ...(pedals && get('when') ? [`Pick-up: ${get('when')}`] : []),
-    ...(get('note') ? ['', get('note')] : []),
-  ].join('\n');
+  if (!get('note')) return { missing: 'Add your message.' };
+  const body = [`Name: ${get('name')}`, `Reach me at: ${get('contact')}`, `About: ${WANT[want]}`, '', get('note')].join('\n');
   return { subject: `Pedal library: ${WANT[want].toLowerCase()} (${get('name')})`, body };
 }
 form.addEventListener('submit', e => {
   e.preventDefault();
   const r = request();
   if ('missing' in r) { formMsg.textContent = r.missing; return; }
-  formMsg.textContent = 'Your e-mail app should open with the request filled in: check it over and press send.';
+  formMsg.textContent = 'Your e-mail app should open with your message filled in: check it over and press send.';
   location.href = `mailto:${site.email}?subject=${encodeURIComponent(r.subject)}&body=${encodeURIComponent(r.body)}`;
 });
 $('#fCopy').addEventListener('click', async () => {
@@ -420,12 +534,18 @@ $('#fCopy').addEventListener('click', async () => {
 });
 $<HTMLElement>('#fSend').hidden = !site.email;
 $<HTMLElement>('#sFormHint').innerHTML = site.email
-  ? `Nothing is sent from this page: it opens your own e-mail app. No e-mail app on this device? Copy the request and send it to ${links || esc(site.email)}.`
-  : `Nothing is sent from this page. Copy your request and send it to me${links ? ` here: ${links}` : ' (contact details are coming soon)'}.`;
+  ? `Nothing is sent from this page: it opens your own e-mail app. No e-mail app on this device? Copy your message and send it to ${links || esc(site.email)}.`
+  : `Nothing is sent from this page. Copy your message and send it to me${links ? ` here: ${links}` : ' (contact details are coming soon)'}.`;
+// The Marketplace profile, as another way to reach me.
+const market = $<HTMLElement>('#sMarket');
+if (/^https?:/.test(site.facebook)) market.innerHTML = `Or message me through <a href="${esc(site.facebook)}" rel="noopener">my Facebook Marketplace profile</a>.`;
+else market.remove();
 
 const show = entryOf.get(new URLSearchParams(location.search).get('show') ?? '');
 readUrl();
 renderMode();
 renderForm();
+// Closed until there is something in it: a link may bring a set of pedals to look at.
+setDock(board.slots.length > 0);
 changed();
 if (show) showDetails(show);

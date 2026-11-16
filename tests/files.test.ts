@@ -137,6 +137,6 @@ describe('exports', () => {
 
 describe('front panel', () => {
   it('lays knobs out in rows as on a pedal', () => {
-    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(knobRows)).toEqual([[], [1], [2], [3], [2, 2], [3, 2], [3, 3], [4, 3], [4, 4], [3, 3, 3]]);
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(knobRows)).toEqual([[], [1], [2], [3], [2, 2], [3, 2], [3, 3], [4, 3], [4, 4], [5, 4]]);
   });
 });

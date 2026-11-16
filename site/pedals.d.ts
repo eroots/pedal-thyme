@@ -9,12 +9,15 @@ declare module 'virtual:pedals' {
     name: string; alias: string;
     /** Effect type (overdrive, fuzz…) and who made it (Rooted Audio build, modded…). */
     type: string; category: string;
+    /** A few words that describe it ("Transparent", "Mid bump"). */
+    tags: string[];
     summary: string; description: string;
     /** Parts that differ from the original design, one per entry. */
     substitutions: string[];
     /** Sale price (also the deposit) and its own weekly fee, if it has one; null when not set. */
     price: number | null; weekly: number | null;
-    status: 'available' | 'loan' | 'sold';
+    /** `pedalboard`: the maker's own, not for sale or loan: to try, and to have one built. */
+    status: 'available' | 'loan' | 'sold' | 'pedalboard';
     /** Power supply, as text ("9V DC, centre negative"). */
     power: string;
     /** Main picture first; each at the card's size and the details' size. */
@@ -25,6 +28,8 @@ declare module 'virtual:pedals' {
   /** site/site.json in the library folder. */
   export interface SiteSettings {
     title: string;
+    /** False for the site without prices or fees: what each pedal's status means, and "get in touch" for terms. */
+    show_prices: boolean;
     /** The weekly fee as a share of the price, where a pedal has none of its own; and where fees stop. */
     weekly_percent: number; cap_percent: number; minimum_weeks: number;
     /** Where requests go; empty until they exist. */

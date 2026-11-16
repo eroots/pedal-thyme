@@ -20,14 +20,12 @@ const arc = (from: number, to: number, r: number) => {
 };
 
 /**
- * How many knobs go in each row, as on a pedal's face: up to three in a row, four as two by two, five as
- * three over two, six as three over three, then rows of up to four, as even as they'll go.
+ * How many knobs go in each row, as on a pedal's face: up to three in one row, and never more than two
+ * rows: four as two by two, five as three over two, six as three over three, and so on.
  */
 export function knobRows(n: number): number[] {
   if (n <= 3) return n ? [n] : [];
-  if (n === 4) return [2, 2];
-  const count = n <= 6 ? 2 : Math.ceil(n / 4);
-  return Array.from({ length: count }, (_, r) => Math.floor(n / count) + (r < n % count ? 1 : 0));
+  return [Math.ceil(n / 2), Math.floor(n / 2)];
 }
 
 export interface FrontPanel { sync(doc: Schematic): void }

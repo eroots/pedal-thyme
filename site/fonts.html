@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pedal Library: font pairings</title>
+<!-- Mock-up only: the real site (below, in a frame) with its two fonts swapped for other pairings, to
+     choose between. Served by `npm run site:dev` at /fonts.html; not part of the built site. The trial
+     fonts come from Google Fonts here; the one chosen would be installed and shipped with the site. -->
+<style>
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; font: 14px/1.4 system-ui, sans-serif; background: #111; color: #ddd; }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; }
+.pick b { margin-right: 6px; }
+.pick button { padding: 6px 12px; border-radius: 18px; border: 1px solid #555; background: none; color: #ddd; font: inherit; cursor: pointer; text-align: left; line-height: 1.25; }
+.pick button small { display: block; opacity: .7; font-size: 11.5px; }
+.pick button[aria-pressed="true"] { background: #f1e7cf; color: #111; border-color: #f1e7cf; }
+iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+</style>
+</head>
+<body>
+<div class="pick" id="pick"><b>Headings / body text:</b></div>
+<iframe id="site" src="./" title="The library site in the chosen fonts"></iframe>
+<script type="module">
+const FONTS = 'https://fonts.googleapis.com/css2?family=Host+Grotesk:ital,wght@0,400..800;1,400&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Literata:ital,opsz,wght@0,7..72,400..900;1,7..72,400&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..900;1,8..60,400&family=Barlow:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,600&family=Barlow+Semi+Condensed:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,600&family=Sofia+Sans+Semi+Condensed:ital,wght@0,400..800;1,400..800&display=swap';
+const SERIF = ', Georgia, serif', SANS = ', system-ui, sans-serif';
+// Bahnschrift is not a web font: it is the copy installed with Windows, so it shows only on a Windows machine.
+const face = { bahn: 'Bahnschrift' + SANS, plex: '"IBM Plex Sans"' + SANS, host: '"Host Grotesk"' + SANS, source: '"Source Serif 4"' + SERIF, literata: 'Literata' + SERIF };
+/** [headings, body text, what it is]; null leaves the site's own font. */
+const PAIRS = [
+  ['Bahnschrift (Windows only)', 'Literata', face.bahn, face.literata],
+  ['Barlow Semi Condensed', 'Literata', '"Barlow Semi Condensed"' + SANS, face.literata],
+  ['Sofia Sans Semi Condensed', 'Literata', '"Sofia Sans Semi Condensed"' + SANS, face.literata],
+  ['Barlow', 'Literata (now)', null, null],
+];
+const frame = document.querySelector('#site'), pick = document.querySelector('#pick');
+let at = 0;
+function apply() {
+  const doc = frame.contentDocument;
+  if (!doc?.head) return;
+  if (!doc.querySelector('#trialFonts')) {
+    const link = doc.createElement('link');
+    link.id = 'trialFonts'; link.rel = 'stylesheet'; link.href = FONTS;
+    doc.head.append(link);
+  }
+  const [, , head, body] = PAIRS[at], root = doc.documentElement.style;
+  if (head) { root.setProperty('--head', head); root.setProperty('--body', body); }
+  else { root.removeProperty('--head'); root.removeProperty('--body'); }
+  [...pick.querySelectorAll('button')].forEach((b, i) => b.setAttribute('aria-pressed', String(i === at)));
+}
+PAIRS.forEach(([head, body], i) => {
+  const b = document.createElement('button');
+  b.innerHTML = `${head}<small>${body}</small>`;
+  b.addEventListener('click', () => { at = i; apply(); });
+  pick.append(b);
+});
+frame.addEventListener('load', apply);
+apply();
+</script>
+</body>
+</html>

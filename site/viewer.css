@@ -2,26 +2,56 @@
    palette, the knobs, the board and the plot. */
 :root {
   color-scheme: light dark;
-  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  /* Headings, and the text of the page. To change one, install its font and import it in viewer.ts too. */
+  --head: "Barlow", Bahnschrift, "DIN Alternate", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --body: "Literata Variable", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --bar: 56px;
+  /* The library's own colours, in place of the app's: warm paper, teal ink for what you can act on. */
+  --bg: #fbf6ec; --panel: #ffffff; --panel-2: #f6efe0; --ink: #2b2a27; --muted: #6f6858; --line: #eadfc8;
+  --accent: #1f6f6b; --accent-soft: rgba(31, 111, 107, .13); --accent-ink: #ffffff;
+  --grid: #f1ead9; --grid-strong: #ddd2ba;
+  --good: #1f6f6b; --warn: #b0502c; --bad: #c92a2a; --compare: #2c4a7c;
+  --soft: #f1e6d0; --way-2: #dcebe5; --way-3: #f6dfb5; --warm: #a8650a; --hi: #f6d48f;
 }
+/* In the dark: evening colours. The page sets data-theme (the visitor's choice, else their device's);
+   until its script has run, the device decides. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --bg: #1f2f2b; --panel: #2a3d38; --panel-2: #24352f; --ink: #f3ecdc; --muted: #a9b5aa; --line: #3b5047;
+    --accent: #f0b254; --accent-soft: rgba(240, 178, 84, .16); --accent-ink: #1f2f2b;
+    --grid: #2f433d; --grid-strong: #44594f;
+    --good: #9fd8b4; --warn: #f0a08a; --bad: #ff8787; --compare: #a9c6f2;
+    --soft: #35493f; --way-2: #35493f; --way-3: #35493f; --warm: #f0b254; --hi: rgba(240, 178, 84, .3);
+  }
+}
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #1f2f2b; --panel: #2a3d38; --panel-2: #24352f; --ink: #f3ecdc; --muted: #a9b5aa; --line: #3b5047;
+    --accent: #f0b254; --accent-soft: rgba(240, 178, 84, .16); --accent-ink: #1f2f2b;
+    --grid: #2f433d; --grid-strong: #44594f;
+    --good: #9fd8b4; --warn: #f0a08a; --bad: #ff8787; --compare: #a9c6f2;
+    --soft: #35493f; --way-2: #35493f; --way-3: #35493f; --warm: #f0b254; --hi: rgba(240, 178, 84, .3);
+}
+:root[data-theme="light"] { color-scheme: light; }
 html { scroll-behavior: smooth; scroll-padding-top: calc(var(--bar) + 44px); }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-body.site { font-size: 16px; line-height: 1.55; }
+body.site { font-family: var(--body); font-size: 16px; line-height: 1.55; }
 .site a { color: var(--accent); }
-.site h1, .site h2 { font-family: var(--serif); font-weight: 600; letter-spacing: -.01em; line-height: 1.15; margin: 0; }
+.site h1, .site h2 { font-family: var(--head); font-weight: 700; letter-spacing: -.01em; line-height: 1.15; margin: 0; }
 .site h3 { margin: 0; }
 .site main, .s-footer { max-width: 1100px; margin: 0 auto; padding: 0 16px; }
 
 /* Top bar: the name, and links that scroll to each section */
-.s-bar { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); }
+.s-bar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
 .s-brand { display: flex; align-items: center; gap: 10px; height: var(--bar); padding: 0 16px; color: var(--ink); text-decoration: none; }
 .s-logo svg { height: 38px; width: auto; display: block; }
-.s-brand-name { font-family: var(--serif); font-size: 19px; font-weight: 600; padding-left: 10px; border-left: 1px solid var(--line); }
+.s-brand-name { font-family: var(--head); font-size: 20px; font-weight: 700; padding-left: 10px; border-left: 1px solid var(--line); }
 .s-nav { display: flex; gap: 4px; padding: 0 10px 8px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
 .s-nav::-webkit-scrollbar { display: none; }
-.s-nav a { padding: 6px 10px; border-radius: 16px; color: var(--muted); text-decoration: none; font-size: 14.5px; }
+.s-nav a { padding: 6px 10px; border-radius: 16px; color: var(--ink); text-decoration: none; font-size: 15px; font-weight: 600; }
 .s-nav a:hover, .s-nav a:focus-visible { color: var(--ink); background: var(--panel-2); }
+.s-theme { position: absolute; right: 12px; top: 9px; width: 38px; height: 38px; padding: 0; border-radius: 50%; background: none; font-size: 18px; line-height: 1; }
+.s-bar .s-brand { margin-right: 56px; }
 
 /* Buttons that are links, and the other way round */
 .s-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 18px; border-radius: 22px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-weight: 600; text-decoration: none; cursor: pointer; }
@@ -32,20 +62,20 @@ body.site { font-size: 16px; line-height: 1.55; }
 .s-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 
 /* Hero */
-.s-hero { padding: 36px 0 28px; }
-.s-kicker { margin: 0 0 10px; color: var(--accent); font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.s-hero h1 { font-size: clamp(32px, 9vw, 54px); max-width: 15ch; }
-.s-lead { margin: 14px 0 20px; max-width: 56ch; font-size: 17px; color: var(--muted); }
+.s-hero { padding: 34px 0 22px; text-align: center; }
+.s-hero h1 { font-size: clamp(32px, 8.5vw, 58px); line-height: 1.05; }
+.s-hero h1 em { font-style: normal; color: var(--accent); background: linear-gradient(transparent 62%, var(--hi) 62%); }
+.s-lead { margin: 14px auto 0; max-width: 58ch; font-size: 18px; color: var(--muted); }
 
 /* Sections */
-.s-section { padding: 30px 0; border-top: 1px solid var(--line); }
-.s-section > h2 { font-size: 28px; margin-bottom: 14px; }
+.s-section { padding: 30px 0; }
+.s-section > h2 { font-size: 26px; margin-bottom: 10px; }
 .s-intro { margin: 0 0 16px; max-width: 64ch; color: var(--muted); }
 
 /* How it works */
 .s-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .s-steps li { position: relative; padding: 14px 16px 14px 62px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
-.s-step-n { position: absolute; left: 14px; top: 14px; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font: 600 18px/34px var(--serif); text-align: center; }
+.s-step-n { position: absolute; left: 14px; top: 14px; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font: 600 18px/34px var(--head); text-align: center; }
 .s-steps h3 { font-size: 17px; }
 .s-steps p { margin: 4px 0 0; color: var(--muted); font-size: 15px; }
 .s-steps b { color: var(--ink); }
@@ -55,23 +85,35 @@ body.site { font-size: 16px; line-height: 1.55; }
 .s-notes li + li { margin-top: 6px; }
 .s-notes b { color: var(--ink); }
 
+/* What each status means (the site without prices) */
+.s-key { margin: 0 0 16px; display: grid; gap: 10px; max-width: 760px; }
+.s-key div { padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.s-key dt { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.s-key dd { margin: 0; color: var(--muted); font-size: 15px; }
+
 /* The catalogue */
-.s-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 12px; margin-bottom: 14px; }
-.s-filters label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); flex: 1 1 130px; }
-.s-filters select { min-height: 40px; font-size: 15px; }
-.s-count { flex: 1 1 100%; font-size: 14px; color: var(--muted); }
-.v-library { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
-.v-card { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.v-library { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 20px; }
+.v-card { display: flex; flex-direction: column; background: var(--panel); border-radius: 18px; overflow: hidden; box-shadow: 0 2px 0 var(--soft); }
 .v-photo { position: relative; display: block; padding: 0; border: none; border-radius: 0; background: var(--panel-2); aspect-ratio: 4 / 5; overflow: hidden; color: var(--muted); font-size: 13px; }
 .v-photo img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .2s; }
 .v-photo:hover img { transform: scale(1.03); }
 .v-card.sold .v-photo img { filter: grayscale(.6); opacity: .75; }
-.v-status { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 12.5px; font-weight: 700; background: var(--panel); color: var(--good); border: 1px solid currentColor; white-space: nowrap; }
-.v-status.loan { color: var(--warn); }
-.v-status.sold { color: var(--muted); }
+.v-status { display: inline-block; padding: 2px 12px; border-radius: 14px; font-size: 12.5px; font-weight: 800; background: var(--panel); color: var(--good); white-space: nowrap; }
+.v-status.loan, .v-status.sold { color: var(--warn); }
+.s-key .v-status, .v-detail .v-status { background: var(--panel-2); }
 .v-photo .v-status { position: absolute; left: 10px; top: 10px; }
-.v-card-body { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px; flex: 1; }
-.v-card-body h3 { font-family: var(--serif); font-size: 20px; }
+.v-card-body { display: flex; flex-direction: column; gap: 3px; padding: 10px 14px 14px; flex: 1; }
+/* The band under the photo: the pedal's EQ curve, or a line on what its kind does */
+.v-eq { display: flex; flex-direction: column; justify-content: center; height: 88px; padding: 6px 12px; background: var(--panel-2); }
+.curve { display: block; width: 100%; height: 52px; }
+.curve path { fill: none; stroke: var(--accent); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.curve path.under { fill: var(--accent); stroke: none; opacity: .12; }
+.curve line { stroke: var(--ink); opacity: .16; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.v-eq .axis { display: flex; justify-content: space-between; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.v-says { margin: 0; font-size: 12.5px; line-height: 1.35; font-style: italic; color: var(--muted); }
+.v-kind { font-size: 11px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+.v-card-body h3 { font: 700 19px/1.2 var(--head); }
+.v-words { margin: 2px 0 0; font-size: 13px; font-weight: 800; color: var(--warm); }
 .v-based { margin: 0; font-size: 13.5px; color: var(--muted); font-style: italic; }
 .v-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .v-tag { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px; }
@@ -79,13 +121,34 @@ body.site { font-size: 16px; line-height: 1.55; }
 .v-price { margin: 4px 0 0; }
 .v-price b { font-size: 19px; }
 .v-price span { color: var(--muted); font-size: 14px; }
-.v-card-actions { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 8px; }
-.v-card-actions button { min-height: 40px; padding: 6px 16px; border-radius: 20px; font-weight: 600; }
+.v-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; padding-top: 10px; }
+.v-card-actions button { flex: 1 1 auto; min-height: 40px; padding: 6px 14px; border-radius: 20px; font-weight: 700; }
+.v-detail .v-card-actions button { flex: none; }
 .v-card-actions [data-toggle][aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 
-/* "Comparing 2 pedals": shown while the comparison is off screen */
-.s-tray { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6; padding: 10px 18px; border-radius: 22px; background: var(--ink); color: var(--bg) !important; font-size: 14.5px; font-weight: 600; text-decoration: none; white-space: nowrap; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); }
-.s-tray.there, .s-tray[hidden] { display: none; }
+/* However it ends is a good ending; and why */
+.s-ways { display: grid; gap: 14px; padding: 6px 0 20px; }
+.s-way { padding: 18px 20px; border-radius: 16px; background: var(--soft); }
+.s-way:nth-child(2) { background: var(--way-2); }
+.s-way:nth-child(3) { background: var(--way-3); }
+.s-way b { display: block; font: 700 20px var(--head); margin-bottom: 4px; }
+.s-about { display: grid; gap: 26px; }
+.s-about h2 { font-size: 24px; margin-bottom: 8px; }
+.s-about p { margin: 0 0 12px; max-width: 60ch; }
+
+/* Compare and stack: a panel at the bottom that stays on screen while the page scrolls, and opens and
+   closes (closed, only its bar shows). On a phone it shows one pedal's controls at a time. */
+:root { --dock-bar: 50px; }
+body.site { padding-bottom: var(--dock-h, var(--dock-bar)); }
+.s-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; flex-direction: column; max-height: min(80dvh, 660px); background: var(--panel); border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: 0 -4px 18px rgba(0, 0, 0, .2); }
+.s-dock-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: var(--dock-bar); padding: 0 16px; border: none; border-radius: 0; background: none; color: var(--ink); font-size: 15.5px; font-weight: 600; text-align: left; }
+.s-dock-do { color: var(--accent); font-size: 14px; }
+.s-dock-do::after { content: " \25B4"; }
+.cmp-open .s-dock-do::after { content: " \25BE"; }
+.s-dock-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 14px; }
+.site:not(.cmp-open) .s-dock-body { display: none; }
+.s-dock .card { padding: 10px 12px; }
+.s-dock > .s-dock-body > .hint { margin: 0; }
 
 /* A pedal's details: the whole screen on a phone */
 .v-detail { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: none; border-radius: 0; background: var(--panel); color: var(--ink); padding: 18px 16px 28px; }
@@ -97,8 +160,17 @@ body.site { font-size: 16px; line-height: 1.55; }
 .v-detail .v-tags { margin: 8px 0 12px; }
 .v-detail .v-lead { font-size: 16.5px; }
 .v-detail ul { margin: 0 0 10px; padding-left: 20px; }
-.v-photos { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
-.v-photos img { width: auto; height: auto; max-width: 100%; max-height: min(62vh, 560px); margin: 0 auto; border-radius: 10px; display: block; }
+/* Its pictures, one at a time: a strip that scrolls sideways and snaps to each */
+.v-gallery { position: relative; margin-bottom: 14px; }
+.v-photos { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; border-radius: 10px; outline-offset: 2px; }
+.v-photos::-webkit-scrollbar { display: none; }
+.v-slide { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; display: flex; align-items: center; justify-content: center; }
+.v-slide img { width: auto; height: auto; max-width: 100%; max-height: min(62vh, 560px); border-radius: 10px; display: block; }
+.v-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 42px; height: 42px; padding: 0 0 3px; border: none; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; font-size: 26px; line-height: 1; }
+.v-arrow:hover { background: rgba(0, 0, 0, .75); }
+.v-arrow.prev { left: 8px; }
+.v-arrow.next { right: 8px; }
+.v-count { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); padding: 1px 10px; border-radius: 10px; background: rgba(0, 0, 0, .55); color: #fff; font-size: 12.5px; }
 .v-facts { margin: 14px 0; border-top: 1px solid var(--line); }
 .v-facts div { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .v-facts dt { flex: 0 0 96px; color: var(--muted); }
@@ -108,9 +180,18 @@ body.site { font-size: 16px; line-height: 1.55; }
 .v-detail .v-card-actions { flex-wrap: wrap; margin-top: 18px; }
 .v-close { position: fixed; top: 10px; right: 10px; width: 40px; height: 40px; padding: 0; border-radius: 50%; font-size: 20px; line-height: 1; z-index: 1; }
 
-/* Compare and stack */
-.site .pb-chain, .site .pb-sim { margin-bottom: 14px; }
-.site .pb-pedal { width: 220px; }
+.site .pb-chain, .site .pb-sim { margin-bottom: 10px; }
+.site .pb-pedal { min-width: 170px; }
+/* Knobs without their numbers: the pointer says where each one is set */
+.site .pb-knobs .kval { display: none; }
+.site .pb-knobs .knobs { gap: 6px; }
+.site .pb-knobs .knob { flex: 0 1 62px; width: auto; min-width: 0; }
+.site .pb-knobs .knob .dial { width: 100%; max-width: 50px; height: auto; aspect-ratio: 1; }
+.site .pb-knobs .knob .toggle { margin: 6px 0; }
+.site .pb-knobs .kname { overflow-wrap: anywhere; line-height: 1.2; }
+.site .pb-knobs .knob-row.switches { padding-top: 6px; }
+/* Which pedal's controls to show (phones only) */
+.v-tabs { display: none; }
 .site .plothead { flex-wrap: wrap; gap: 10px 14px; }
 .site .plothead h3 { flex: none; font-size: 15px; }
 .v-seg { display: inline-flex; }
@@ -119,23 +200,18 @@ body.site { font-size: 16px; line-height: 1.55; }
 .v-seg button:last-child { border-radius: 0 18px 18px 0; margin-left: -1px; }
 .v-seg button.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); position: relative; }
 #vShare { margin-left: auto; }
-#vPlot { height: 260px; }
+#vPlot { height: 210px; }
 .pb-reset { font-size: 12px; }
 
 /* Getting in touch */
 .s-form { display: grid; gap: 14px; max-width: 560px; }
 .s-form label { display: flex; flex-direction: column; gap: 4px; font-size: 14.5px; font-weight: 600; }
 .s-form input[type=text], .s-form select, .s-form textarea { min-height: 44px; font-size: 16px; font-weight: 400; width: 100%; }
-.s-form fieldset { margin: 0; padding: 0; border: none; }
-.s-form legend { padding: 0; font-size: 14.5px; font-weight: 600; margin-bottom: 6px; }
-.s-checks { display: grid; gap: 4px; }
-.s-checks label { flex-direction: row; align-items: center; gap: 10px; font-weight: 400; font-size: 16px; min-height: 36px; }
-.s-checks input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
 .s-form-msg { margin: 0; color: var(--accent); font-weight: 600; }
 .s-form-msg:empty { display: none; }
 .s-form .hint { margin: 0; font-size: 13.5px; }
 
-.s-footer { padding-top: 22px; padding-bottom: 80px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14.5px; }
+.s-footer { padding-top: 22px; padding-bottom: 28px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14.5px; }
 .s-footer p { margin: 0 0 4px; }
 .s-footer b { color: var(--ink); }
 
@@ -143,26 +219,74 @@ body.site { font-size: 16px; line-height: 1.55; }
 @media (min-width: 720px) {
   :root { --bar: 64px; }
   html { scroll-padding-top: calc(var(--bar) + 12px); }
-  .s-bar { display: flex; align-items: center; justify-content: space-between; padding: 0 20px; }
+  .s-bar { display: flex; align-items: center; padding: 0 20px; }
   .s-brand { padding: 0; }
+  .s-bar .s-brand { margin-right: auto; }
+  .s-theme { position: static; margin-left: 10px; }
   .s-nav { padding: 0; overflow: visible; }
   .site main, .s-footer { padding-left: 24px; padding-right: 24px; }
-  .s-hero { padding: 64px 0 48px; }
+  .s-hero { padding: 54px 0 30px; }
+  .s-ways { grid-template-columns: repeat(3, 1fr); }
+  .s-about { grid-template-columns: 1fr 1fr; gap: 34px; }
   .s-section { padding: 44px 0; }
-  .s-section > h2 { font-size: 34px; }
+  .s-section > h2 { font-size: 30px; }
   .s-steps { grid-template-columns: repeat(2, 1fr); }
-  .s-filters label { flex: 0 1 190px; }
-  .s-count { flex: 1; text-align: right; }
   .v-detail { width: min(760px, calc(100vw - 32px)); height: auto; max-height: calc(100dvh - 32px); margin: auto; border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px 26px; }
   .v-close { position: absolute; top: 12px; right: 12px; }
-  #vPlot { height: 340px; }
+  #vPlot { height: 250px; }
   #vDetailPlot { height: 240px; }
 }
-@media (min-width: 1000px) {
-  .s-steps { grid-template-columns: repeat(4, 1fr); }
-  .s-steps li { padding: 58px 16px 16px; }
+/* Room for the curves and the pedals side by side, which keeps the panel low */
+@media (min-width: 900px) {
+  .s-dock { max-height: min(62dvh, 480px); }
+  .s-dock-body { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(0, 2fr); gap: 0 12px; align-items: start; }
+  .s-dock-body > .hint { grid-column: 1 / -1; }
+  #vPlot { height: 200px; }
 }
 
 /* Details that need to win over the rules above */
 .site .s-brand { color: var(--ink); }
 .v-photo:not(:has(img)) { aspect-ratio: 3 / 1; }
+.v-tag.word { text-transform: none; letter-spacing: 0; font-size: 12.5px; color: var(--accent); border-color: var(--accent-soft); background: var(--accent-soft); }
+.v-status.pedalboard { color: var(--compare); }
+.v-detail .v-spec { margin: 14px 0 0; font-weight: 600; color: var(--good); }
+.v-note {padding: 10px 12px; border-left: 3px solid var(--compare); border-radius: 4px; background: var(--panel-2); }
+
+/* Phones: the catalogue two to a row, each card pared down to what you'd scan for
+   (the summary and who made it are in its details). */
+@media (max-width: 719px) {
+  .v-library { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .v-card { border-radius: 14px; }
+  .v-eq { height: 78px; padding: 4px 8px; }
+  .v-says { font-size: 11.5px; }
+  .v-words { font-size: 12px; }
+  .v-kind { font-size: 10px; }
+  .v-card-body { padding: 9px 10px 10px; gap: 4px; }
+  .v-card-body h3 { font-size: 16px; line-height: 1.2; overflow-wrap: anywhere; }
+  .v-based { font-size: 12px; line-height: 1.3; }
+  .v-summary, .v-card .v-tag.made { display: none; }
+  .v-tags { gap: 4px; }
+  .v-tag { font-size: 10.5px; padding: 0 6px; }
+  .v-tag.word { font-size: 11.5px; }
+  .v-price { line-height: 1.25; }
+  .v-price b { font-size: 17px; }
+  .v-price span { display: block; font-size: 12px; }
+  .v-photo .v-status { left: 6px; top: 6px; padding: 1px 8px; font-size: 11px; }
+  .v-card-actions { flex-direction: column; align-items: stretch; gap: 6px; }
+  .v-card-actions button { min-height: 38px; padding: 4px 8px; font-size: 14px; }
+}
+/* Phones: one pedal's controls at a time, picked by name */
+@media (max-width: 719px) {
+  .v-tabs:not([hidden]) { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-bottom: 10px; }
+  .v-tabs button { flex: none; min-height: 36px; padding: 4px 14px; border-radius: 18px; font-weight: 600; white-space: nowrap; }
+  .v-tabs button.off { opacity: .6; }
+  .v-tabs button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .site .pb-strip { overflow: visible; padding: 0; }
+  .site .pb-strip > .pb-pedal:not(.cur) { display: none; }
+  .site .pb-strip > * + *::before { display: none; }
+  .site .pb-pedal { flex: 1 1 auto; min-width: 0; }
+  #vPlot { height: 180px; }
+}
+@media (max-width: 319px) {
+  .v-library { grid-template-columns: 1fr; }
+}

@@ -8,6 +8,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { loadEnv } from 'vite';
+import { CARD, frameOf } from './photo-frame.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -21,9 +22,9 @@ const text = v => (typeof v === 'string' ? v.trim() : '');
 const lines = v => (Array.isArray(v) ? v : String(v ?? '').split(/\r?\n/)).map(text).filter(Boolean);
 /** A positive amount, or null. */
 const money = v => (typeof v === 'number' && isFinite(v) && v > 0 ? v : null);
-const statusOf = v => (/sold/i.test(text(v)) ? 'sold' : /loan|rent/i.test(text(v)) ? 'loan' : 'available');
+const statusOf = v => (/sold/i.test(text(v)) ? 'sold' : /loan|rent/i.test(text(v)) ? 'loan' : /board/i.test(text(v)) ? 'pedalboard' : 'available');
 /** The site's own settings (site/site.json in the library folder), with their defaults. */
-const SITE = { title: 'Pedal Library', weekly_percent: 5, cap_percent: 50, minimum_weeks: 1, email: '', instagram: '', facebook: '' };
+const SITE = { title: 'Pedal Library', show_prices: true, weekly_percent: 5, cap_percent: 50, minimum_weeks: 1, email: '', instagram: '', facebook: '' };
 function siteOf(library, warn) {
   const file = join(library, 'site', 'site.json');
   if (!existsSync(file)) return { ...SITE };
@@ -34,15 +35,25 @@ function siteOf(library, warn) {
   } catch (err) { warn(`site.json couldn't be read (${err.message})`); return { ...SITE }; }
 }
 
-/** One picture at the page's sizes, made once and kept in node_modules/.cache. */
+/**
+ * One picture at the page's sizes, made once and kept in node_modules/.cache. The card's picture is
+ * cropped around the pedal (photo-frame.mjs), so every card shows its pedal in the same place; the
+ * details show the whole picture.
+ */
 async function resized(slug, file, name) {
   const stem = slugOf(name.replace(/\.[^.]+$/, '')), dir = join(CACHE, slug), out = {};
   mkdirSync(dir, { recursive: true });
   const changed = statSync(file).mtimeMs;
   for (const [key, width] of Object.entries(SIZES)) {
-    const rel = `${slug}/${stem}-${width}.webp`, to = join(CACHE, rel);
-    // rotate() turns the picture the way the camera held it; the camera's own data (place, date) is dropped.
-    if (!existsSync(to) || statSync(to).mtimeMs < changed) await sharp(file).rotate().resize({ width, withoutEnlargement: true }).webp({ quality: 78 }).toFile(to);
+    const rel = `${slug}/${stem}-${key === 'thumb' ? 'card' : width}.webp`, to = join(CACHE, rel);
+    if (!existsSync(to) || statSync(to).mtimeMs < changed) {
+      // rotate() turns the picture the way the camera held it; the camera's own data (place, date) is dropped.
+      const upright = await sharp(file).rotate().toBuffer(), frame = key === 'thumb' ? await frameOf(upright) : null;
+      const sized = frame
+        ? sharp(upright).extract(frame).resize({ width, height: Math.round(width / CARD.ratio), withoutEnlargement: true })
+        : sharp(upright).resize({ width, withoutEnlargement: true });
+      await sized.webp({ quality: 78 }).toFile(to);
+    }
     const meta = await sharp(to).metadata();
     out[key] = { src: `photos/${rel}`, width: meta.width, height: meta.height };
   }
@@ -59,8 +70,12 @@ async function scan(library, warn) {
     const slug = slugOf(folder), files = readdirSync(dir);
     let info = {};
     try { info = JSON.parse(readFileSync(join(dir, 'pedal.json'), 'utf8')); } catch (err) { warn(`${folder}: pedal.json couldn't be read (${err.message})`); }
-    const schematics = files.filter(f => /\.pfl\.json$/i.test(f)).sort();
-    if (schematics.length > 1) warn(`${folder}: more than one schematic; using ${schematics[0]}`);
+    // Taken off the site in the inventory app: its folder stays, the page leaves it out.
+    if (info.published === false) continue;
+    // schematic.pfl.json is the one the inventory app publishes: it wins over any put there by hand.
+    const isApps = f => f.toLowerCase() === 'schematic.pfl.json';
+    const schematics = files.filter(f => /\.pfl\.json$/i.test(f)).sort((a, b) => isApps(b) - isApps(a) || a.localeCompare(b));
+    if (schematics.length > 1 && !isApps(schematics[0])) warn(`${folder}: more than one schematic; using ${schematics[0]}`);
     let project = null;
     if (schematics.length) {
       try {
@@ -80,7 +95,7 @@ async function scan(library, warn) {
     // `build` (the inventory's name for it) stays out of the page.
     pedals.push({
       slug, name: text(info.name) || text(project?.name) || folder, alias: text(info.alias), type: text(info.type),
-      category: text(info.category), summary: text(info.summary), description: text(info.description),
+      category: text(info.category), tags: lines(info.tags), summary: text(info.summary), description: text(info.description),
       substitutions: lines(info.substitutions), price: money(info.price), weekly: money(info.weekly_fee),
       status: statusOf(info.status), power: text(info.power), photos, project,
     });
@@ -102,7 +117,8 @@ export function library() {
     },
     async buildStart() { pedals = await scan(dir, warn); site = siteOf(dir, warn); },
     resolveId: id => (id === ID ? RESOLVED : null),
-    load: id => (id === RESOLVED ? `export default ${JSON.stringify(pedals)};\nexport const site = ${JSON.stringify(site)};` : null),
+    // Without prices on the site, they aren't in its files either.
+    load: id => (id === RESOLVED ? `export default ${JSON.stringify(site.show_prices ? pedals : pedals.map(p => ({ ...p, price: null, weekly: null })))};\nexport const site = ${JSON.stringify(site)};` : null),
     generateBundle() {
       if (!building) return;
       for (const p of pedals) for (const photo of p.photos) for (const { src } of Object.values(photo)) {

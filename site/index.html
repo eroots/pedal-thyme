@@ -10,31 +10,49 @@
 <header class="s-bar">
   <a class="s-brand" href="#top" aria-label="Rooted Audio Pedal Library: back to the top"><span class="s-logo" id="sLogo"></span><span class="s-brand-name">Pedal Library</span></a>
   <nav class="s-nav" aria-label="Sections">
-    <a href="#how">How it works</a>
     <a href="#pedals">Pedals</a>
+    <a href="#how" data-prices="on">How it works</a><a href="#how" data-prices="off">The labels</a>
     <a href="#compare">Compare</a>
     <a href="#mods">Mods &amp; repairs</a>
     <a href="#contact">Get in touch</a>
   </nav>
+  <button class="s-theme" id="sTheme"></button>
 </header>
 
 <main id="top">
   <section class="s-hero">
-    <p class="s-kicker">Ottawa · hand-built pedals</p>
-    <h1>Take a pedal home before you commit.</h1>
-    <p class="s-lead">Borrow one for a few weeks and play it through your own rig. Keep it and every rental dollar counts toward the price; bring it back and you've only paid for the weeks you had it.</p>
-    <div class="s-actions"><a class="s-btn primary" href="#pedals">Browse the pedals</a><a class="s-btn" href="#how">How it works</a></div>
+    <h1>Find the sound you're <em>chasing</em></h1>
+    <p class="s-lead">Hand-built pedals to borrow and play at home. Have a look at what's on the shelf.</p>
+  </section>
+
+  <section class="s-section" id="pedals">
+    <h2>Everything on the shelf</h2>
+    <p class="s-intro" id="sCount"></p>
+    <div class="v-library" id="vLibrary"></div>
+  </section>
+
+  <section class="s-ways" aria-label="However it ends is a good ending">
+    <div class="s-way"><b>Love it? Keep it.</b>It's yours if it's your sound.</div>
+    <div class="s-way"><b>Not quite? Bring it back.</b>Try the next flavour. That's what a library is for.</div>
+    <div class="s-way"><b>Want the real thing?</b>Go get it, or find a similar one from another local builder. I'll be glad you found your sound.</div>
   </section>
 
   <section class="s-section" id="how">
-    <h2>How it works</h2>
-    <ol class="s-steps">
+    <h2 data-prices="on">How it works</h2>
+    <h2 data-prices="off">What the labels mean</h2>
+    <dl class="s-key" data-prices="off">
+      <div><dt><span class="v-status available">Available</span></dt><dd>Here and ready: borrow it to try at home, or buy it.</dd></div>
+      <div><dt><span class="v-status loan">Out on loan</span> <span class="v-status sold">Sold</span></dt><dd>Someone else has this one. If you'd like one, get in touch and I can build another.</dd></div>
+      <div><dt><span class="v-status pedalboard">On my pedalboard</span></dt><dd>One I play myself. You can borrow it for a short while, but if you want one to keep I'd rather build you one than give mine up.</dd></div>
+    </dl>
+    <p class="s-intro" data-prices="off">Found one you like? <a href="#contact">Get in touch</a> and we'll sort out the details. Pick-up and return are by arrangement in Ottawa.</p>
+    <ol class="s-steps" data-prices="on">
       <li><span class="s-step-n" aria-hidden="true">1</span><h3>Pick a pedal</h3><p>Send a request and we'll set a time to meet in Ottawa.</p></li>
       <li><span class="s-step-n" aria-hidden="true">2</span><h3>Leave a deposit</h3><p>The deposit is the pedal's price, by cash or e-transfer. That's all you pay up front.</p></li>
       <li><span class="s-step-n" aria-hidden="true">3</span><h3>Play it</h3><p>Borrowing costs <b data-fill="weekly"></b> of the price per week (<span data-fill="example"></span>), <span data-fill="minimum"></span> minimum. Nothing to pay week to week: it comes out of the deposit at the end.</p></li>
       <li><span class="s-step-n" aria-hidden="true">4</span><h3>Keep it or bring it back</h3><p><b>Bring it back</b> and you get the deposit back, less the weeks you had it. <b>Keep it</b> any time: tell me, and the deposit covers it with nothing more to pay.</p></li>
     </ol>
-    <div class="s-notes">
+    <div class="s-notes" data-prices="on">
       <h3>Good to know</h3>
       <ul>
         <li>After about <b data-fill="capWeeks"></b> the pedal is yours at its listed price: the deposit becomes the payment. It keeps loans from running on forever.</li>
@@ -45,61 +63,32 @@
     </div>
   </section>
 
-  <section class="s-section" id="pedals">
-    <h2>The pedals</h2>
-    <div class="s-filters" id="sFilters">
-      <label>Made by <select id="fCategory"></select></label>
-      <label>Effect <select id="fType"></select></label>
-      <label>Status <select id="fStatus">
-        <option value="">Any</option><option value="available">Available</option><option value="loan">Out on loan</option><option value="sold">Sold</option>
-      </select></label>
-      <span class="s-count" id="sCount" aria-live="polite"></span>
+  <section class="s-section s-about">
+    <div id="why">
+      <h2>Why I do this</h2>
+      <p>I tried dozens of pedals before finding the ones I love, often guessing based on a video of a much better guitar player, playing through gear I could never afford.</p>
+      <p> Pedals are for making music with a tone that's your own. I build these so you can find that without guessing.</p>
     </div>
-    <div class="v-library" id="vLibrary"></div>
-  </section>
-
-  <section class="s-section" id="compare">
-    <h2>Compare and stack</h2>
-    <p class="s-intro">See how the pedals shape your tone before you try them. Add pedals with "Compare" on their cards, then turn the knobs and flip the switches here: the curves follow.</p>
-    <div class="card pb-chain">
-      <div class="pb-strip" id="vStrip"></div>
-      <p class="hint" id="vEmpty">Nothing here yet: tap "Compare" on a pedal above.</p>
+    <div id="mods">
+      <h2>Mods and repairs</h2>
+      <p>Got a pedal you love that needs a little attention, or one you'd like modded? Tell me what it is and what you're after.</p>
+      <p>For now I only take on through-hole pedals, not surface-mount ones.</p>
     </div>
-    <div class="card pb-sim">
-      <div class="plothead"><h3>Response</h3>
-        <span class="v-seg" role="group" aria-label="How the pedals are shown">
-          <button id="vCompare" title="Each pedal that is on, on its own, side by side">Side by side</button>
-          <button id="vStack" title="The signal through every pedal that is on, one into the next">Stacked</button>
-        </span>
-        <label id="vStagesL" title="Also show the signal after each pedal (dashed)"><input type="checkbox" id="vStages" checked> After each pedal</label>
-        <button id="vShare" title="Copy a link to this set of pedals">Copy link</button></div>
-      <canvas id="vPlot"></canvas>
-      <div class="legend" id="vLegend"></div>
-      <p class="hint" id="vMsg"></p>
-      <p class="hint">These are EQ curves: they show how a pedal shapes your tone, not how it clips or how loud it gets when driven hard.</p>
-    </div>
-  </section>
-
-  <section class="s-section" id="mods">
-    <h2>Mods and repairs</h2>
-    <p class="s-intro">Got a pedal that's stopped working, or one you'd like modded? Tell me what it is and what you're after. For now I only take on through-hole pedals (the kind with full-size parts on wire legs), not surface-mount ones.</p>
-    <div class="s-actions"><button class="s-btn" data-ask="mod">Ask about a mod or repair</button></div>
   </section>
 
   <section class="s-section" id="contact">
     <h2>Get in touch</h2>
-    <p class="s-intro">Ask to borrow or buy a pedal, or about a mod or repair. This is a request, not an order: nothing is paid here, and I'll reply to set things up.</p>
+    <p class="s-intro">Want to try a pedal, or have one that needs a little work? Write me a note. Nothing is ordered or paid here: I'll reply and we'll sort it out from there.</p>
+    <p class="s-intro" id="sMarket"></p>
     <form class="s-form" id="sForm" novalidate>
       <label>Your name <input type="text" name="name" autocomplete="name" required></label>
       <label>Best way to reach you <input type="text" name="contact" placeholder="E-mail or phone" required></label>
-      <label>I'd like to <select name="want" id="fWant">
-        <option value="borrow">Borrow a pedal</option><option value="buy">Buy a pedal</option><option value="mod">Get a pedal modded or repaired</option><option value="other">Ask something else</option>
+      <label>What's it about? <select name="want" id="fWant">
+        <option value="try">Try a pedal</option><option value="mod">Mods or repairs</option><option value="other">Anything else</option>
       </select></label>
-      <fieldset id="fPedalsSet"><legend>Which pedal(s)?</legend><div class="s-checks" id="fPedals"></div></fieldset>
-      <label id="fWhenL">When could you pick it up? <input type="text" name="when" placeholder="e.g. weekday evenings, Saturday morning"></label>
-      <label><span id="fNoteLabel">Anything else?</span> <textarea name="note" rows="4"></textarea></label>
+      <label>Your message <textarea name="note" rows="5" required></textarea></label>
       <p class="s-form-msg" id="sFormMsg" role="status"></p>
-      <div class="s-actions"><button type="submit" class="s-btn primary" id="fSend">Open in my e-mail app</button><button type="button" class="s-btn" id="fCopy">Copy my request</button></div>
+      <div class="s-actions"><button type="submit" class="s-btn primary" id="fSend">Open in my e-mail app</button><button type="button" class="s-btn" id="fCopy">Copy my message</button></div>
       <p class="hint" id="sFormHint"></p>
     </form>
   </section>
@@ -109,6 +98,31 @@
   <p><b>Rooted Audio</b> · Ottawa, Ontario</p>
   <p>Pick-up and return by arrangement in Ottawa. <span id="sLinks"></span></p>
 </footer>
+
+<aside class="s-dock" id="compare" aria-label="Compare and stack pedals">
+  <button class="s-dock-bar" id="vDockBar" aria-expanded="false" aria-controls="vDockBody"><span id="vDockTitle">Compare pedals</span><span class="s-dock-do" id="vDockDo">Show</span></button>
+  <div class="s-dock-body" id="vDockBody">
+    <div class="card pb-sim">
+      <div class="plothead">
+        <span class="v-seg" role="group" aria-label="How the pedals are shown">
+          <button id="vCompare" title="Each pedal that is on, on its own, side by side">Side by side</button>
+          <button id="vStack" title="The signal through every pedal that is on, one into the next">Stacked</button>
+        </span>
+        <label id="vStagesL" title="Also show the signal after each pedal (dashed)"><input type="checkbox" id="vStages" checked> After each pedal</label>
+        <label title="Keep the dB scale as it is now, so a curve is seen to move when a knob turns"><input type="checkbox" id="vFix"> Fix scale</label>
+        <button id="vShare" title="Copy a link to this set of pedals">Copy link</button></div>
+      <canvas id="vPlot"></canvas>
+      <div class="legend" id="vLegend"></div>
+      <p class="hint" id="vMsg"></p>
+    </div>
+    <div class="card pb-chain">
+      <div class="v-tabs" id="vTabs" role="group" aria-label="Which pedal's controls to show"></div>
+      <div class="pb-strip" id="vStrip"></div>
+      <p class="hint" id="vEmpty">Nothing here yet. Tap "Compare" on a pedal to see its EQ curve here, then turn its knobs and watch the curve follow.</p>
+    </div>
+    <p class="hint">These are EQ curves: they show how a pedal shapes your tone, not how it clips or how loud it gets when driven hard.</p>
+  </div>
+</aside>
 
 <dialog id="vDetail" class="v-detail" aria-labelledby="vDetailName">
   <button class="v-close" data-close aria-label="Close">×</button>

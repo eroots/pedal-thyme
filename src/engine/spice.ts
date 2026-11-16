@@ -3,7 +3,7 @@ import { potFraction } from '../core/pots';
 import type { Term } from '../core/termination';
 import { clamp } from '../core/units';
 import { DIODE_MODELS, OPAMP_MODELS, opAmpModel } from './models';
-import { BJT_MODELS, JFET_MODELS, MOS_MODELS } from './semis';
+import { JFET_MODELS, MOS_MODELS, findBjtModel } from './semis';
 import { GND, elementNodes, type Netlist, type Node } from './netlist';
 
 export interface SpiceOptions {
@@ -23,7 +23,8 @@ export const spiceNum = (x: number): string => {
   return String(parseFloat(x.toPrecision(6)));
 };
 
-const safe = (s: string) => s.replace(/[^A-Za-z0-9_]/g, '_');
+/** A name SPICE accepts (model and node names). */
+export const safe = (s: string) => s.replace(/[^A-Za-z0-9_]/g, '_');
 /** Element names must start with their SPICE type letter. */
 const ename = (letter: string, name: string) => (safe(name).toUpperCase().startsWith(letter) ? safe(name) : letter + safe(name));
 
@@ -148,7 +149,7 @@ export function modelLines(u: UsedModels, ports: 'p-n' | 'n-p' = 'p-n', suffix =
   const card = (key: string, m: { spice: string; approx?: boolean } | undefined, what: string, note = ' ; approximate') =>
     lines.push(m ? `.model ${safe(key)}${suffix} ${m.spice}${m.approx ? note : ''}` : `* unknown ${what} model ${key}`);
   for (const key of u.diodes) card(key, DIODE_MODELS[key], 'diode');
-  for (const key of u.bjts) card(key, BJT_MODELS[key], 'transistor');
+  for (const key of u.bjts) card(key, findBjtModel(key), 'transistor');
   for (const key of u.jfets) card(key, JFET_MODELS[key], 'JFET');
   for (const key of u.mosfets) card(key, MOS_MODELS[key], 'MOSFET', ' ; approximate: thresholds vary between samples');
   return lines;

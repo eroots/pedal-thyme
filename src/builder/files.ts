@@ -100,7 +100,9 @@ function describe(p: SchPart): { part: string; value: string; notes: string } {
     case 'LED': return { part: 'LED', value: p.props?.model ?? 'LED_RED', notes: '' };
     case 'NPN': case 'PNP': {
       const m = p.props?.model ?? (p.kind === 'NPN' ? '2N3904' : '2N3906');
-      return { part: 'Transistor (BJT)', value: m, notes: BJT_MODELS[m]?.label ?? '' };
+      // Germanium parts are picked by measurement: list the gain and leakage to pick them for.
+      const t = BJT_MODELS[m], picks = t?.gain ? [`hFE ${p.props?.hfe ?? t.bf}`, ...(t.leak ? [`leakage ${+((p.props?.leak ?? t.leak.typ) * 1e6).toPrecision(3)} µA`] : [])] : [];
+      return { part: 'Transistor (BJT)', value: m, notes: [t?.label ?? '', ...picks].filter(Boolean).join('; ') };
     }
     case 'NMOS': case 'PMOS': {
       const m = p.props?.model ?? (p.kind === 'NMOS' ? '2N7000' : 'BS250');

@@ -492,7 +492,20 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
       const m = diodeModel(p.props?.model ?? '1N4148');
       h += row('Forward V', `<span class="vf">${diodeVf(m, 1e-4).toFixed(2)} V at 0.1 mA · ${diodeVf(m, 1e-3).toFixed(2)} V at 1 mA · ${diodeVf(m, 1e-2).toFixed(2)} V at 10 mA</span>`);
     }
-    if (p.kind === 'NPN' || p.kind === 'PNP') h += modelSelect(BJT_MODELS, m => m.pol === p.kind.toLowerCase());
+    if (p.kind === 'NPN' || p.kind === 'PNP') {
+      h += modelSelect(BJT_MODELS, m => m.pol === p.kind.toLowerCase());
+      // Germanium types: this part's own gain and leakage (as measured), else the type's typical ones.
+      const m = BJT_MODELS[p.props?.model ?? (p.kind === 'NPN' ? '2N3904' : '2N3906')];
+      if (m?.gain) {
+        h += row('Gain (hFE)', `<span class="valrow"><input type="text" data-field="hfe" value="${p.props?.hfe ?? ''}" placeholder="${m.bf} (typical)" spellcheck="false" title="This transistor's measured gain. Leave empty for the type's typical gain."></span>`);
+        h += `<p class="hint">Normally ${m.gain[0]}–${m.gain[1]} for this type.</p>`;
+      }
+      if (m?.leak) {
+        const ua = (a: number) => +(a * 1e6).toPrecision(3);
+        h += row('Leakage', `<span class="valrow"><input type="text" data-field="leak" value="${p.props?.leak !== undefined ? ua(p.props.leak) : ''}" placeholder="${ua(m.leak.typ)} (typical)" spellcheck="false" title="Iceo: collector to emitter with the base open, as a transistor tester shows it. Leave empty for the type's typical leakage."><span class="unit">µA</span></span>`);
+        h += `<p class="hint">Iceo (collector to emitter, base open), as a transistor tester shows it: commonly ${ua(m.leak.range[0])}–${ua(m.leak.range[1])} µA for this type. Leakage adds to the bias current, so it moves the operating point (in a Fuzz Face, Q2's collector voltage) and grows with temperature.</p>`;
+      }
+    }
     if (p.kind === 'PUMP') {
       h += modelSelect(PUMP_MODELS);
       h += row('Mode', `<select data-field="doubler"><option value="0" ${p.props?.doubler ? '' : 'selected'}>Inverter (−V+)</option><option value="1" ${p.props?.doubler ? 'selected' : ''}>Doubler (about 2 × V+)</option></select>`);
@@ -657,7 +670,15 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
       const out = el.closest('.prop')?.querySelector('output');
       if (out) out.textContent = `${el.value}%`;
     } else if (f === 'taper') patch = { props: { taper: el.value as TaperKey } };
-    else if (f === 'model') patch = { props: { model: el.value } };
+    // A transistor's measured gain and leakage belong to the part it was: a new type starts from its typical ones.
+    else if (f === 'model') patch = { props: p.kind === 'NPN' || p.kind === 'PNP' ? { model: el.value, hfe: undefined, leak: undefined } : { model: el.value } };
+    else if (f === 'hfe' || f === 'leak') {
+      const s = el.value.trim().replace(/µ?a$/i, '');
+      const v = s ? parseFloat(s) : undefined, ok = v === undefined || (isFinite(v) && (f === 'hfe' ? v >= 1 && v <= 5000 : v >= 0 && v <= 20000));
+      el.classList.toggle('invalid', !ok);
+      if (!ok) return;
+      patch = { props: f === 'hfe' ? { hfe: v } : { leak: v === undefined ? undefined : v * 1e-6 } };
+    }
     else if (f === 'closed') patch = { props: { closed: el.value === '1' } };
     else if (f === 'pos') patch = { props: { pos: el.value as 'a' | 'b' | 'off' } };
     else if (f === 'name') patch = { props: { name: el.value.trim() } };

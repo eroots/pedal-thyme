@@ -14,6 +14,15 @@ export interface BjtModel {
   cjc: number;  // B–C junction capacitance (F)
   spice: string;
   approx?: boolean;
+  /**
+   * Germanium parts, picked by measurement: the normal spread of their gain (hFE) and of their leakage
+   * (Iceo: collector to emitter with the base open, as transistor testers show it, in A), with the
+   * typical leakage. Each part's Properties can set its own within (or beyond) these. For these types
+   * `bf` is the gain as measured, at Vce = GAIN_VCE: the model's own (at Vce = 0) is a little lower, as
+   * the Early effect raises the gain with Vce.
+   */
+  gain?: [number, number];
+  leak?: { range: [number, number]; typ: number };
 }
 
 export interface JfetModel {
@@ -40,25 +49,27 @@ export const BJT_MODELS: Record<string, BjtModel> = {
     spice: 'NPN(Is=1.8e-14 Bf=400 Br=35.5 Vaf=80 Cje=13p Cjc=4p)', approx: true },
   BC549C: { label: 'BC549C (Si NPN, high gain, low noise)', pol: 'npn', is: 2.39e-14, bf: 494, br: 7.6, vaf: 63, cje: 1.36e-11, cjc: 3.7e-12,
     spice: 'NPN(Is=23.9f Bf=494 Br=7.6 Vaf=63 Cje=13.6p Cjc=3.7p Tf=440p)', approx: true },
-  AC128: { label: 'AC128 (Ge PNP)', pol: 'pnp', is: 2e-6, bf: 90, br: 5, vaf: 40, cje: 2e-11, cjc: 1e-11,
-    spice: 'PNP(Is=2u Bf=90 Br=5 Vaf=40 Cje=20p Cjc=10p)', approx: true },
+  AC128: { label: 'AC128 (Ge PNP)', pol: 'pnp', is: 2e-6, bf: 110, br: 5, vaf: 40, cje: 2e-11, cjc: 1e-11,
+    spice: 'PNP(Is=2u Bf=110 Br=5 Vaf=40 Cje=20p Cjc=10p)', approx: true, gain: [55, 175], leak: { range: [100e-6, 500e-6], typ: 250e-6 } },
   // Germanium small-signal PNPs. Gains are the middle of each type's datasheet band (real parts spread
   // widely, so builders measure and pick them). Is gives the low Ge base-emitter voltage (about 0.2 V at
   // 1 mA in the alloy types). The slow alloy-junction types (fT of a few hundred kHz to a couple of MHz)
   // carry their base charge in Cje, taken at about 1 mA (Cje ≈ gm / 2πfT), so their treble rolls off as
-  // the real ones do; the SPICE cards use Tf instead. Leakage isn't modelled beyond the junctions'.
+  // the real ones do; the SPICE cards use Tf instead. Leakage is a constant collector–base current
+  // (Iceo ÷ (gain + 1)), the typical one unless a part sets its own. The leakage ranges are rough: what
+  // builders commonly measure on these types, not datasheet limits.
   OC71: { label: 'OC71 (Ge PNP, gain ≈ 47)', pol: 'pnp', is: 5e-7, bf: 47, br: 3, vaf: 30, cje: 1.2e-8, cjc: 1.2e-11,
-    spice: 'PNP(Is=500n Bf=47 Br=3 Vaf=30 Cje=20p Cjc=12p Tf=320n)', approx: true },
-  NKT275: { label: 'NKT275 (Ge PNP, gain ≈ 75)', pol: 'pnp', is: 5e-7, bf: 75, br: 3, vaf: 30, cje: 4e-9, cjc: 1e-11,
-    spice: 'PNP(Is=500n Bf=75 Br=3 Vaf=30 Cje=20p Cjc=10p Tf=110n)', approx: true },
-  GT308B: { label: 'GT308B / ГТ308Б (Ge PNP, RF, gain 50–120)', pol: 'pnp', is: 2e-8, bf: 80, br: 3, vaf: 30, cje: 5e-11, cjc: 8e-12,
-    spice: 'PNP(Is=20n Bf=80 Br=3 Vaf=30 Cje=10p Cjc=8p Tf=1n)', approx: true },
-  MP16B: { label: 'MP16B / МП16Б (Ge PNP, gain 45–100)', pol: 'pnp', is: 5e-7, bf: 70, br: 3, vaf: 30, cje: 3e-9, cjc: 4e-11,
-    spice: 'PNP(Is=500n Bf=70 Br=3 Vaf=30 Cje=20p Cjc=40p Tf=80n)', approx: true },
+    spice: 'PNP(Is=500n Bf=47 Br=3 Vaf=30 Cje=20p Cjc=12p Tf=320n)', approx: true, gain: [30, 75], leak: { range: [50e-6, 300e-6], typ: 150e-6 } },
+  NKT275: { label: 'NKT275 (Ge PNP, gain 30–90)', pol: 'pnp', is: 5e-7, bf: 60, br: 3, vaf: 30, cje: 4e-9, cjc: 1e-11,
+    spice: 'PNP(Is=500n Bf=60 Br=3 Vaf=30 Cje=20p Cjc=10p Tf=110n)', approx: true, gain: [30, 90], leak: { range: [50e-6, 400e-6], typ: 200e-6 } },
+  GT308B: { label: 'GT308B / ГТ308Б (Ge PNP, RF, gain 50–120)', pol: 'pnp', is: 2e-8, bf: 85, br: 3, vaf: 30, cje: 5e-11, cjc: 8e-12,
+    spice: 'PNP(Is=20n Bf=85 Br=3 Vaf=30 Cje=10p Cjc=8p Tf=1n)', approx: true, gain: [50, 120], leak: { range: [5e-6, 100e-6], typ: 30e-6 } },
+  MP16B: { label: 'MP16B / МП16Б (Ge PNP, gain 45–100)', pol: 'pnp', is: 5e-7, bf: 72, br: 3, vaf: 30, cje: 3e-9, cjc: 4e-11,
+    spice: 'PNP(Is=500n Bf=72 Br=3 Vaf=30 Cje=20p Cjc=40p Tf=80n)', approx: true, gain: [45, 100], leak: { range: [20e-6, 300e-6], typ: 100e-6 } },
   MP40A: { label: 'MP40A / МП40А (Ge PNP, gain 20–40)', pol: 'pnp', is: 5e-7, bf: 30, br: 3, vaf: 30, cje: 6e-9, cjc: 4e-11,
-    spice: 'PNP(Is=500n Bf=30 Br=3 Vaf=30 Cje=20p Cjc=40p Tf=160n)', approx: true },
-  '1T313V': { label: '1T313V / 1Т313В (Ge PNP, RF, gain ≈ 45)', pol: 'pnp', is: 2e-8, bf: 45, br: 3, vaf: 30, cje: 2e-11, cjc: 2.5e-12,
-    spice: 'PNP(Is=20n Bf=45 Br=3 Vaf=30 Cje=5p Cjc=2.5p Tf=350p)', approx: true },
+    spice: 'PNP(Is=500n Bf=30 Br=3 Vaf=30 Cje=20p Cjc=40p Tf=160n)', approx: true, gain: [20, 40], leak: { range: [50e-6, 400e-6], typ: 200e-6 } },
+  '1T313V': { label: '1T313V / 1Т313В (Ge PNP, RF, gain 20–70)', pol: 'pnp', is: 2e-8, bf: 45, br: 3, vaf: 30, cje: 2e-11, cjc: 2.5e-12,
+    spice: 'PNP(Is=20n Bf=45 Br=3 Vaf=30 Cje=5p Cjc=2.5p Tf=350p)', approx: true, gain: [20, 70], leak: { range: [0, 50e-6], typ: 10e-6 } },
 };
 
 export const JFET_MODELS: Record<string, JfetModel> = {
@@ -100,7 +111,29 @@ export const MOS_MODELS: Record<string, MosModel> = {
     spice: 'PMOS(Level=1 Vto=-2.4 Kp=0.06 Lambda=10m Is=100f Cgso=25p Cgdo=6p)', approx: true },
 };
 
-export const bjtModel = (k: string): BjtModel => BJT_MODELS[k] || BJT_MODELS['2N3904'];
+/**
+ * A transistor's model key, with its own gain when it sets one ("OC71@b=62"): a variant of the type's
+ * model that every analysis (and the SPICE export) reads through `bjtModel`.
+ */
+/** The collector–emitter voltage a germanium type's gain is given at (half a 9 V supply; testers use a few volts). */
+export const GAIN_VCE = 4.5;
+export const bjtKey = (model: string, gain?: number): string => (gain && gain > 0 ? `${model}@b=${+gain.toPrecision(4)}` : model);
+const variants = new Map<string, BjtModel>();
+/** The model for a key (a variant's base model with its gain), or undefined if the type is unknown. */
+export function findBjtModel(k: string): BjtModel | undefined {
+  const at = k.indexOf('@b='), base = BJT_MODELS[at < 0 ? k : k.slice(0, at)];
+  if (!base || (at < 0 && !base.gain)) return base;
+  let m = variants.get(k);
+  if (!m) {
+    const set = at < 0 ? base.bf : Number(k.slice(at + 3)), hfe = isFinite(set) && set > 0 ? set : base.bf;
+    // The gain at Vce = GAIN_VCE (types with a gain range), or as given.
+    const bf = base.gain ? +(hfe / (1 + GAIN_VCE / base.vaf)).toPrecision(4) : hfe;
+    m = { ...base, bf, spice: base.spice.replace(/Bf=[\d.]+[kK]?/, `Bf=${bf}`) };
+    variants.set(k, m);
+  }
+  return m;
+}
+export const bjtModel = (k: string): BjtModel => findBjtModel(k) || BJT_MODELS['2N3904'];
 export const mosModel = (k: string): MosModel => MOS_MODELS[k] || MOS_MODELS['2N7000'];
 export const jfetModel = (k: string): JfetModel => JFET_MODELS[k] || JFET_MODELS.J201;
 

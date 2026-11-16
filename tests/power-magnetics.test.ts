@@ -96,3 +96,45 @@ describe('transistor library', () => {
     expect(BJT_MODELS.BC549C.pol).toBe('npn');
   });
 });
+
+describe('germanium gain and leakage', () => {
+  /** A PNP with its emitter at ground and its collector through Rc to −9 V; its base fed through Rb from −9 V (or left open). */
+  const stage = (props: Record<string, unknown>, rc = 1e3, baseR?: number) => {
+    const b = sch().IN(-300, 0).R('Rin', -270, 0, 0, 1e3).wire([-240, 0], [-200, 0]).OUT(-200, 0).R('Rl', -200, 30, 90, 1e3).GND(-200, 60)
+      .part('PNP', 'Q1', 0, 0, 0, undefined, { props: { model: 'OC71', ...props } })
+      .GND(10, 30).R('Rc', 10, -60, 90, rc).part('SUPPLY', 'V1', 10, -90, 0, -9, { props: { name: '-9V' } });
+    if (baseR) b.R('Rb', -30, 30, 90, baseR).part('SUPPLY', 'V2', -30, 60, 180, -9, { props: { name: '-9V' } });
+    return b.build();
+  };
+  const op = (doc: ReturnType<typeof stage>, rc = 1e3) => {
+    const ex = extract(doc), r = dcOp(ex.netlist);
+    expect(r.ok).toBe(true);
+    const q = ex.netlist.elements.find(e => e.type === 'Q')!;
+    return { ic: (9 + r.v(ex.pinNet.get('Q1:c')!)) / rc, d: r.devices.get(q) as { beta: number; vce: number } };
+  };
+  /** Collector current with the base open, its collector at about −4.5 V. */
+  const iceo = (props: Record<string, unknown>, expect: number) => op(stage(props, 4.5 / expect), 4.5 / expect).ic;
+  it('with its base open, draws its leakage (Iceo) through the collector: the typical one, or its own', () => {
+    expect(iceo({}, 150e-6) / 150e-6).toBeCloseTo(1, 1);
+    expect(iceo({ leak: 400e-6 }, 400e-6) / 400e-6).toBeCloseTo(1, 1);
+  });
+  it('uses its own gain when set (as measured at 4.5 V), and the type’s typical gain otherwise', () => {
+    const at = (r: { d: { beta: number; vce: number } }) => r.d.beta * (1 + 4.5 / 30) / (1 + Math.abs(r.d.vce) / 30);
+    expect(at(op(stage({ leak: 0 }, 1e3, 1e6))) / 47).toBeCloseTo(1, 1);
+    expect(at(op(stage({ hfe: 90, leak: 0 }, 1e3, 1e6))) / 90).toBeCloseTo(1, 1);
+  });
+  it('lists the gain and leakage to pick for, and exports its gain as a model of its own', () => {
+    const doc = stage({ hfe: 62, leak: 120e-6 });
+    expect(bomRows(doc).find(r => r.refs.includes('Q1'))!.notes).toMatch(/hFE 62; leakage 120 µA/);
+    const asc = exportAsc(doc);
+    expect(asc).toContain('SYMATTR Value OC71_b_62');
+    // The model's own gain (at Vce = 0) is a little lower than the 62 measured at 4.5 V.
+    expect(asc).toMatch(/\.model OC71_b_62\S* PNP\(.*Bf=53\.9/);
+    expect(asc).toContain("Q1's leakage (120 µA Iceo) isn't exported");
+  });
+  it('leaves silicon parts as they are', () => {
+    const doc = sch().part('NPN', 'Q1', 0, 0, 0, undefined, { props: { model: '2N3904', hfe: 50, leak: 1e-3 } }).build();
+    expect(extract(doc).netlist.elements.filter(e => e.type !== 'Q')).toEqual([]);
+    expect(extract(doc).netlist.elements.find(e => e.type === 'Q')).toMatchObject({ model: '2N3904' });
+  });
+});

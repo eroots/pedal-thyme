@@ -131,8 +131,17 @@ Click a part to edit it in the **Properties** panel on the right. Double-click f
 - **Transistors:**
   - NPN and PNP BJTs: silicon 2N3904, 2N5088, 2N5089, BC109, BC549C and 2N3906; germanium PNPs
     AC128, OC71, NKT275, GT308B (ГТ308Б), MP16B (МП16Б), MP40A (МП40А) and 1T313V (1Т313В).
-    The germanium models (marked ≈) take the middle of each type's gain band. Real ones vary a lot,
-    so builders measure and pick them. Leakage isn't modelled beyond the junctions';
+    The germanium models (marked ≈) start from the middle of each type's gain band and its typical
+    leakage. Real ones vary a lot, so builders measure and pick them: set each one's measured
+    values in Properties.
+    - **Gain (hFE)** is as measured at about 4.5 V across the transistor. Properties shows the
+      type's normal range.
+    - **Leakage** is Iceo in µA: collector to emitter with the base open, as transistor testers
+      show it. It adds to the bias current, so it moves the operating point (in a Fuzz Face,
+      Q2's collector voltage). Properties shows the range builders commonly measure for the type.
+    - Leave either one empty for the type's typical value. Changing the type clears both. The
+      parts list gives the values to pick for. LTspice export keeps the gain, and notes the
+      current source to add for the leakage;
   - JFETs (J201, 2N5457, MPF102, 2N5460);
   - MOSFETs (2N7000, BS170, BS250).
 

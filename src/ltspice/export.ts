@@ -5,7 +5,8 @@
 // pin that can't be wired cleanly gets a net-name flag instead. Every net carries its name from our
 // extraction, so jacks, rails and labels become LTspice flags, and the signal source and supplies are
 // voltage sources drawn to the left of the circuit. Models and op-amp macromodels go in a directive.
-import { modelLines, opAmpSubcktName, spiceNum, type UsedModels } from '../engine/spice';
+import { modelLines, opAmpSubcktName, safe, spiceNum, type UsedModels } from '../engine/spice';
+import { BJT_MODELS, bjtKey, bjtModel } from '../engine/semis';
 import { DOUBLER_GAIN } from '../engine/models';
 import { extract } from '../schematic/extract';
 import { toWorld, type Pt } from '../schematic/geometry';
@@ -248,7 +249,16 @@ export function exportAsc(doc: Schematic, opt: AscExportOptions = {}): string {
         if (p.kind === 'R' || p.kind === 'C' || p.kind === 'L') attrs.push(['Value', spiceNum(p.value ?? 0)]);
         else if (p.kind === 'OA') { used.opamps.add(model ?? 'ideal'); attrs.push(['Value', opAmpSubcktName(model ?? 'ideal')]); }
         else if (p.kind === 'BUF') attrs.push(['Value', '1']);
-        else if (model) {
+        else if ((p.kind === 'NPN' || p.kind === 'PNP') && model) {
+          // A germanium part's own gain is a model of its own; its leakage isn't exported.
+          const t = bjtModel(model), key = bjtKey(model, t.gain ? p.props?.hfe : undefined);
+          attrs.push(['Value', safe(key) + MODEL_SUFFIX]);
+          used.bjts.add(key);
+          if (t.leak) {
+            const iceo = p.props?.leak ?? t.leak.typ, icbo = iceo / ((p.props?.hfe ?? BJT_MODELS[model].bf) + 1), ua = (a: number) => +(a * 1e6).toPrecision(3);
+            unexported.push(`${p.ref || p.id}'s leakage (${ua(iceo)} µA Iceo) isn't exported: to add it, a ${ua(icbo)} µA current source from ${t.pol === 'pnp' ? 'base to collector' : 'collector to base'}.`);
+          }
+        } else if (model) {
           attrs.push(['Value', model + MODEL_SUFFIX]);
           if (p.kind === 'NMOS' || p.kind === 'PMOS') attrs.push(['SpiceLine', 'W=1 L=1']); // see MosModel
           (p.kind === 'D' || p.kind === 'LED' ? used.diodes : p.kind === 'NPN' || p.kind === 'PNP' ? used.bjts : p.kind === 'NJF' || p.kind === 'PJF' ? used.jfets : used.mosfets).add(model);

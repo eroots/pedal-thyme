@@ -42,6 +42,10 @@ export interface PartProps {
   ib?: number;
   /** Op-amps: "all" draws the 8-pin package with every pin, supplies included (LM386: always). */
   pins?: 'all';
+  /** Germanium transistors: this part's measured gain (hFE), instead of the type's typical one. */
+  hfe?: number;
+  /** Germanium transistors: this part's measured leakage (Iceo, A), instead of the type's typical one. */
+  leak?: number;
   /** Charge pumps: a doubler (about 2 × V+) rather than an inverter (−V+). */
   doubler?: boolean;
 }

@@ -3,7 +3,7 @@
 import { potFraction, type TaperKey } from '../core/pots';
 import { clamp, fmtEng } from '../core/units';
 import { DOUBLER_GAIN, OPAMP_MODELS, DIODE_MODELS, opAmpModel, pumpModel, transformerModel } from '../engine/models';
-import { BJT_MODELS, JFET_MODELS, MOS_MODELS } from '../engine/semis';
+import { BJT_MODELS, JFET_MODELS, MOS_MODELS, bjtKey, bjtModel } from '../engine/semis';
 import { GND, type Element, type Node } from '../engine/netlist';
 import type { Pt } from './geometry';
 import type { PartKind, SchPart } from './types';
@@ -193,6 +193,25 @@ function transformer(name: string, n: (pin: string) => Node, model: string): Ele
 /** Transformer coils: four bumps down x, toward the core (+1: bulging right). */
 const coil = (x: number, dir: 1 | -1) => `<path fill="none" d="M ${x} -20${` a5 5 0 0 ${dir > 0 ? 1 : 0} 0 10`.repeat(4)}"/>`;
 
+/**
+ * A BJT: its model (with this part's own gain, if set) and, for germanium types, its leakage: a constant
+ * collector–base current Icbo = Iceo ÷ (gain + 1) (into the base and out of the collector of a PNP),
+ * driven like an op-amp's bias current. With the base open the transistor amplifies it to Iceo.
+ */
+function bjt(p: SchPart, n: (pin: string) => Node, dflt: string): Element[] {
+  const name = p.ref || p.id, base = p.props?.model ?? dflt, m = bjtModel(base);
+  const gain = m.gain ? p.props?.hfe : undefined, key = bjtKey(base, gain);
+  const els: Element[] = [{ type: 'Q', name, c: n('c'), b: n('b'), e: n('e'), model: key }];
+  const iceo = m.leak ? p.props?.leak ?? m.leak.typ : 0;
+  if (iceo > 0) {
+    // Its gain as measured (BJT_MODELS' bf for these types) is what multiplies the leakage up to Iceo.
+    const ref = `#leak:${name}`, VREF = 1e-3, icbo = iceo / ((gain ?? BJT_MODELS[base].bf) + 1), pnp = m.pol === 'pnp';
+    els.push({ type: 'V', name: `${name}#leakref`, p: ref, n: GND, dc: VREF },
+      { type: 'G', name: `${name}#leak`, p: pnp ? n('b') : n('c'), n: pnp ? n('c') : n('b'), cp: ref, cn: GND, gm: icbo / VREF });
+  }
+  return els;
+}
+
 /** Net label line length: room for the name (≈ 6.5 units per character) plus margins. */
 export const labelLen = (p: SchPart): number => Math.max(20, Math.ceil(((p.props?.name || 'NET').length * 6.5 + 10) / 10) * 10);
 /** Symbol bounding box for a specific part instance. */
@@ -289,13 +308,13 @@ export const PARTS: Record<PartKind, PartSpec> = {
     label: 'NPN transistor', pins: Q_PINS, box: [-30, -30, 21, 30], avoid: [1, 0], labelPad: 9,
     draw: () => bjtDraw(false),
     valueText: p => modelName(BJT_MODELS, p, '2N3904'),
-    elements: (p, n) => [{ type: 'Q', name: p.ref || p.id, c: n('c'), b: n('b'), e: n('e'), model: p.props?.model ?? '2N3904' }],
+    elements: (p, n) => bjt(p, n, '2N3904'),
   },
   PNP: {
     label: 'PNP transistor', pins: Q_PINS, box: [-30, -30, 21, 30], avoid: [1, 0], labelPad: 9,
     draw: () => bjtDraw(true),
     valueText: p => modelName(BJT_MODELS, p, '2N3906'),
-    elements: (p, n) => [{ type: 'Q', name: p.ref || p.id, c: n('c'), b: n('b'), e: n('e'), model: p.props?.model ?? '2N3906' }],
+    elements: (p, n) => bjt(p, n, '2N3906'),
   },
   NJF: {
     label: 'N-channel JFET', pins: J_PINS, box: [-30, -30, 21, 30], avoid: [1, 0], labelPad: 9,

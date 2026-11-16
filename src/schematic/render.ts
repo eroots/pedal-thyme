@@ -202,6 +202,13 @@ export function renderSchematicBody(sch: Schematic, opt: RenderOptions = {}): { 
         g += text(tx, ty + 3, pin.label ?? '', 'pinlbl', anchor);
       }
     }
+    if (p.kind === 'PUMP') {
+      // Pin names inside the box, upright.
+      for (const [s, at] of [['V+', [-15, 0]], ['OUT', [13, 0]], ['GND', [0, 10]]] as [string, Pt][]) {
+        const [x, y] = toWorld(p, at);
+        g += text(x, y + 3, s, 'pinlbl', 'middle');
+      }
+    }
     if (p.kind === 'IN' || p.kind === 'OUT') {
       g += p.kind === 'IN' ? text(p.x - 8, p.y + 4, 'IN', 'tl', 'end') : text(p.x + 8, p.y + 4, 'OUT', 'tl', 'start');
     } else if (p.kind === 'PROBE') {

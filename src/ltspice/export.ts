@@ -6,6 +6,7 @@
 // extraction, so jacks, rails and labels become LTspice flags, and the signal source and supplies are
 // voltage sources drawn to the left of the circuit. Models and op-amp macromodels go in a directive.
 import { modelLines, opAmpSubcktName, spiceNum, type UsedModels } from '../engine/spice';
+import { DOUBLER_GAIN } from '../engine/models';
 import { extract } from '../schematic/extract';
 import { toWorld, type Pt } from '../schematic/geometry';
 import { PARTS, opAmpView, partPins } from '../schematic/library';
@@ -37,6 +38,8 @@ const SYMS: Partial<Record<PartKind, LtSym>> = {
   OA: { name: 'OpAmps\\\\opamp', pins: { '+': [-32, 80], '-': [-32, 48], out: [32, 64] } },
   BUF: { name: 'e', pins: { out: [0, 16], in: [-48, 32] } },
 };
+/** A charge pump as LTspice's VCVS: its output against its ground pin, controlled by V+ and ground. */
+const PUMP_E: LtSym = { name: 'e', pins: { out: [0, 16], gnd: [0, 96], cp: [-48, 32], cn: [-48, 80] } };
 /** Pins of the VCVS used for a buffer that go to ground. */
 const E_GROUNDS: LPt[] = [[0, 96], [-48, 80]];
 
@@ -177,6 +180,18 @@ export function exportAsc(doc: Schematic, opt: AscExportOptions = {}): string {
         used.opamps.add(model);
         place(SYMS.OA!, name + s, [['Value', opAmpSubcktName(model)]], { '+': tgt(p, inP), '-': tgt(p, inN), out: tgt(p, out) });
       }
+      continue;
+    }
+    if (p.kind === 'XFMR') {
+      for (const pin of partPins(p)) if ((ex.nets.get(netAt(p, pin.name))?.length ?? 0) > 1) { const t = tgt(p, pin.name); flag(t.at, t.net); }
+      unexported.push(`${p.ref || p.id} (${p.props?.model ?? 'TY-141P'} transformer) isn't exported: add it in LTspice as coupled inductors. Its pins' nets are flagged.`);
+      continue;
+    }
+    if (p.kind === 'PUMP') {
+      // An ideal source of −V+ (inverter) or about 2 × V+ (doubler), without the chip's output resistance.
+      const dbl = !!p.props?.doubler;
+      place(PUMP_E, name, [['Value', dbl ? spiceNum(DOUBLER_GAIN) : '1']], { out: tgt(p, 'out'), gnd: tgt(p, 'gnd'), cp: tgt(p, dbl ? 'in' : 'gnd'), cn: tgt(p, dbl ? 'gnd' : 'in') });
+      unexported.push(`${p.ref || p.id} (${p.props?.model ?? 'LT1054'} charge pump) is exported as an ideal ${dbl ? 'doubler' : 'inverter'} (a VCVS), without its output resistance.`);
       continue;
     }
     switch (p.kind) {

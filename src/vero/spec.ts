@@ -72,6 +72,13 @@ const PINOUTS: Record<string, Pinout> = {
   '2N5089': { order: ['e', 'b', 'c'], pkg: 'TO-92', sure: true },
   BC109: { order: ['e', 'b', 'c'], pkg: 'TO-18 metal can, tab next to E', sure: false },
   AC128: { order: ['e', 'b', 'c'], pkg: 'TO-1 metal can, dot next to C', sure: false },
+  BC549C: { order: ['c', 'b', 'e'], pkg: 'TO-92', sure: true },
+  OC71: { order: ['c', 'b', 'e'], pkg: 'glass, painted black, red dot by C', sure: false },
+  NKT275: { order: ['e', 'b', 'c'], pkg: 'metal can', sure: false },
+  GT308B: { order: ['e', 'b', 'c'], pkg: 'metal can', sure: false },
+  MP16B: { order: ['e', 'b', 'c'], pkg: 'metal can', sure: false },
+  MP40A: { order: ['e', 'b', 'c'], pkg: 'metal can', sure: false },
+  '1T313V': { order: ['e', 'b', 'c'], pkg: 'metal can', sure: false },
   J201: { order: ['d', 's', 'g'], pkg: 'TO-92', sure: true },
   '2N5457': { order: ['d', 's', 'g'], pkg: 'TO-92', sure: true },
   MPF102: { order: ['d', 's', 'g'], pkg: 'TO-92', sure: true },
@@ -168,6 +175,29 @@ export function boardSpec(doc: Schematic, ex: Extraction = extract(doc)): BoardS
       case 'SUPPLY': {
         role(net(p, 'v'), p.props?.name || `${p.value ?? 9}V`);
         if (p !== main) warnings.push(`${p.props?.name || 'A supply'} (${p.value ?? 9} V) is an ideal supply in the schematic: it gets a pad, but the pedal must make it, e.g. with the Bias supply block's divider.`);
+        break;
+      }
+      case 'PUMP': {
+        const model = p.props?.model ?? 'LT1054';
+        if (p.props?.doubler) {
+          // Its diodes and capacitors aren't in the schematic: a ready-made module, or its own little board.
+          for (const [pin, r] of [['in', 'V+'], ['gnd', 'GND'], ['out', 'OUT']]) role(net(p, pin), `${ref} ${r}`);
+          notes.push(`${ref} (${model} doubler) is wired off the board, with its pump diodes and capacitors (see the ${model} datasheet's doubler circuit), e.g. as a ready-made charge-pump module.`);
+          break;
+        }
+        // The inverter on the board: V+ (8), ground (3), output (5), and its pump capacitor across 2 (+) and 4.
+        const id = p.id, pins: SpecPin[] = Array.from({ length: 8 }, (_, k) => ({ net: own(id, String(k + 1)), label: String(k + 1) }));
+        pins[7].net = net(p, 'in'); pins[2].net = net(p, 'gnd'); pins[4].net = net(p, 'out');
+        pins[1].net = `pump:${id}:+`; pins[3].net = `pump:${id}:-`;
+        items.push({ id, ref, kind: 'PUMP', shape: 'dip8', value: model, pins });
+        items.push({ id: `pump:${id}`, ref: `${ref}-C`, kind: 'C', shape: 'standing', value: '10µ', pins: [{ net: `pump:${id}:+`, label: '+' }, { net: `pump:${id}:-` }], polarized: true });
+        notes.push(`${ref} (${model} inverter): pin 8 V+, 3 ground, 5 output, and a 10 µF pump capacitor (${ref}-C) from pin 2 (+) to pin 4; pins 1, 6 and 7 are left open. Its output needs a 10 µF (or bigger) capacitor to ground, + to ground, if the schematic doesn't have one. Check against the ${model} datasheet.`);
+        break;
+      }
+      case 'XFMR': {
+        // Pins 0.187" apart don't sit on 0.1" stripboard holes: it's wired to pads.
+        for (const pin of ['1', '2', '3', '4', '5', '6']) if ((ex.nets.get(net(p, pin))?.length ?? 0) > 1) role(net(p, pin), `${ref} ${pin}`);
+        notes.push(`${ref} (${p.props?.model ?? 'TY-141P'}) is wired to pads: its pins are 0.187" apart, which doesn't fit stripboard holes (or bend its pins to fit and mount it on the board).`);
         break;
       }
       case 'BUF': errors.push(`${ref} is an ideal unity buffer: replace it with a real buffer stage (Blocks ▾) to lay it out.`); break;

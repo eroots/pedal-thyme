@@ -2,7 +2,7 @@
 import type { Term } from '../core/termination';
 import { fmtEng } from '../core/units';
 import { sanitizeSchematic } from '../schematic/sanitize';
-import { DIODE_MODELS, OPAMP_MODELS } from '../engine/models';
+import { DIODE_MODELS, OPAMP_MODELS, PUMP_MODELS, TRANSFORMER_MODELS } from '../engine/models';
 import { BJT_MODELS, JFET_MODELS, MOS_MODELS } from '../engine/semis';
 import { toSpice } from '../engine/spice';
 import { extract } from '../schematic/extract';
@@ -87,7 +87,7 @@ export function projectSpice(name: string, doc: Schematic, term: Term | null, fm
 /* ---------- Parts list ---------- */
 export interface BomRow { qty: number; refs: string[]; part: string; value: string; notes: string }
 
-const COMPONENT_KINDS = new Set(['R', 'C', 'L', 'POT', 'RHEO', 'D', 'LED', 'NPN', 'PNP', 'NJF', 'PJF', 'NMOS', 'PMOS', 'SW', 'SPDT', 'ONOFFON', 'OA']);
+const COMPONENT_KINDS = new Set(['R', 'C', 'L', 'POT', 'RHEO', 'D', 'LED', 'NPN', 'PNP', 'NJF', 'PJF', 'NMOS', 'PMOS', 'SW', 'SPDT', 'ONOFFON', 'OA', 'PUMP', 'XFMR']);
 
 function describe(p: SchPart): { part: string; value: string; notes: string } {
   switch (p.kind) {
@@ -116,6 +116,14 @@ function describe(p: SchPart): { part: string; value: string; notes: string } {
     case 'OA': {
       const m = p.props?.model ?? 'ideal';
       return { part: 'Op-amp', value: m === 'ideal' ? '(choose a part)' : m, notes: m === 'ideal' ? 'simulated as ideal' : OPAMP_MODELS[m]?.label ?? '' };
+    }
+    case 'PUMP': {
+      const m = p.props?.model ?? 'LT1054';
+      return { part: 'Charge pump', value: m, notes: `${p.props?.doubler ? 'voltage doubler' : 'voltage inverter'}; ${PUMP_MODELS[m]?.label ?? ''}; add its pump and output capacitors (see its datasheet)` };
+    }
+    case 'XFMR': {
+      const m = p.props?.model ?? 'TY-141P';
+      return { part: 'Audio transformer', value: m, notes: TRANSFORMER_MODELS[m]?.label ?? '' };
     }
     default: return { part: PARTS[p.kind].label, value: '', notes: '' };
   }

@@ -176,7 +176,8 @@ export function extract(sch: Schematic): Extraction {
       case 'POT': link(e.a, e.w); link(e.w, e.b); break;
       case 'SW': if (e.closed) link(e.a, e.b); break;
       case 'SPDT': link(e.com, e.pos === 'a' ? e.a : e.b); break;
-      case 'V': case 'E': link(e.p, e.n); link(e.p, GND); break;
+      case 'V': link(e.p, e.n); link(e.p, GND); break;
+      case 'E': link(e.p, e.n); if (!e.floating) link(e.p, GND); break;
       case 'OA': link(e.out, GND); break; // the output is driven
       case 'D': link(e.a, e.k); break;
       case 'Q': link(e.b, e.e); link(e.b, e.c); break; // both junctions conduct (or leak)

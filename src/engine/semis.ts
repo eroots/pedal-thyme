@@ -38,8 +38,27 @@ export const BJT_MODELS: Record<string, BjtModel> = {
     spice: 'PNP(Is=1.41f Xti=3 Eg=1.11 Vaf=18.7 Bf=180.7 Ne=1.5 Ise=0 Ikf=80m Xtb=1.5 Br=4.977 Nc=2 Isc=0 Ikr=0 Rc=2.5 Cjc=9.728p Mjc=.5776 Vjc=.75 Fc=.5 Cje=8.063p Mje=.3677 Vje=.75 Tr=33.42n Tf=179.3p Itf=.4 Vtf=4 Xtf=6 Rb=10)' },
   BC109: { label: 'BC109 (Si NPN, high gain)', pol: 'npn', is: 1.8e-14, bf: 400, br: 35.5, vaf: 80, cje: 1.3e-11, cjc: 4e-12,
     spice: 'NPN(Is=1.8e-14 Bf=400 Br=35.5 Vaf=80 Cje=13p Cjc=4p)', approx: true },
+  BC549C: { label: 'BC549C (Si NPN, high gain, low noise)', pol: 'npn', is: 2.39e-14, bf: 494, br: 7.6, vaf: 63, cje: 1.36e-11, cjc: 3.7e-12,
+    spice: 'NPN(Is=23.9f Bf=494 Br=7.6 Vaf=63 Cje=13.6p Cjc=3.7p Tf=440p)', approx: true },
   AC128: { label: 'AC128 (Ge PNP)', pol: 'pnp', is: 2e-6, bf: 90, br: 5, vaf: 40, cje: 2e-11, cjc: 1e-11,
     spice: 'PNP(Is=2u Bf=90 Br=5 Vaf=40 Cje=20p Cjc=10p)', approx: true },
+  // Germanium small-signal PNPs. Gains are the middle of each type's datasheet band (real parts spread
+  // widely, so builders measure and pick them). Is gives the low Ge base-emitter voltage (about 0.2 V at
+  // 1 mA in the alloy types). The slow alloy-junction types (fT of a few hundred kHz to a couple of MHz)
+  // carry their base charge in Cje, taken at about 1 mA (Cje ≈ gm / 2πfT), so their treble rolls off as
+  // the real ones do; the SPICE cards use Tf instead. Leakage isn't modelled beyond the junctions'.
+  OC71: { label: 'OC71 (Ge PNP, gain ≈ 47)', pol: 'pnp', is: 5e-7, bf: 47, br: 3, vaf: 30, cje: 1.2e-8, cjc: 1.2e-11,
+    spice: 'PNP(Is=500n Bf=47 Br=3 Vaf=30 Cje=20p Cjc=12p Tf=320n)', approx: true },
+  NKT275: { label: 'NKT275 (Ge PNP, gain ≈ 75)', pol: 'pnp', is: 5e-7, bf: 75, br: 3, vaf: 30, cje: 4e-9, cjc: 1e-11,
+    spice: 'PNP(Is=500n Bf=75 Br=3 Vaf=30 Cje=20p Cjc=10p Tf=110n)', approx: true },
+  GT308B: { label: 'GT308B / ГТ308Б (Ge PNP, RF, gain 50–120)', pol: 'pnp', is: 2e-8, bf: 80, br: 3, vaf: 30, cje: 5e-11, cjc: 8e-12,
+    spice: 'PNP(Is=20n Bf=80 Br=3 Vaf=30 Cje=10p Cjc=8p Tf=1n)', approx: true },
+  MP16B: { label: 'MP16B / МП16Б (Ge PNP, gain 45–100)', pol: 'pnp', is: 5e-7, bf: 70, br: 3, vaf: 30, cje: 3e-9, cjc: 4e-11,
+    spice: 'PNP(Is=500n Bf=70 Br=3 Vaf=30 Cje=20p Cjc=40p Tf=80n)', approx: true },
+  MP40A: { label: 'MP40A / МП40А (Ge PNP, gain 20–40)', pol: 'pnp', is: 5e-7, bf: 30, br: 3, vaf: 30, cje: 6e-9, cjc: 4e-11,
+    spice: 'PNP(Is=500n Bf=30 Br=3 Vaf=30 Cje=20p Cjc=40p Tf=160n)', approx: true },
+  '1T313V': { label: '1T313V / 1Т313В (Ge PNP, RF, gain ≈ 45)', pol: 'pnp', is: 2e-8, bf: 45, br: 3, vaf: 30, cje: 2e-11, cjc: 2.5e-12,
+    spice: 'PNP(Is=20n Bf=45 Br=3 Vaf=30 Cje=5p Cjc=2.5p Tf=350p)', approx: true },
 };
 
 export const JFET_MODELS: Record<string, JfetModel> = {

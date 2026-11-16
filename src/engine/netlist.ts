@@ -11,8 +11,11 @@ export type Element =
   | { type: 'L'; name: string; a: Node; b: Node; value: number }
   /** Independent voltage source (supply / Vref). It's an AC short unless `ac` is set. */
   | { type: 'V'; name: string; p: Node; n: Node; dc: number; ac?: number }
-  /** Voltage-controlled voltage source: V(p) − V(n) = gain · (V(cp) − V(cn)). */
-  | { type: 'E'; name: string; p: Node; n: Node; cp: Node; cn: Node; gain: number }
+  /**
+   * Voltage-controlled voltage source: V(p) − V(n) = gain · (V(cp) − V(cn)). `floating`: neither end is
+   * tied to ground (a transformer winding), so it gives its nets no DC path to ground.
+   */
+  | { type: 'E'; name: string; p: Node; n: Node; cp: Node; cn: Node; gain: number; floating?: boolean }
   /**
    * Op-amp; `model` is a key of OPAMP_MODELS ('ideal' = nullor). Transient only: it clips within the DC
    * voltages of its supply pins `vp`/`vn` when it has them (they draw no current), or else within

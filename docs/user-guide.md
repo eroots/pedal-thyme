@@ -129,7 +129,10 @@ Click a part to edit it in the **Properties** panel on the right. Double-click f
   Properties shows each one's forward voltage at 0.1, 1 and 10 mA (clipping stages mostly run at
   0.1–1 mA).
 - **Transistors:**
-  - NPN and PNP BJTs (2N3904, 2N5088, 2N5089, 2N3906, BC109, AC128);
+  - NPN and PNP BJTs: silicon 2N3904, 2N5088, 2N5089, BC109, BC549C and 2N3906; germanium PNPs
+    AC128, OC71, NKT275, GT308B (ГТ308Б), MP16B (МП16Б), MP40A (МП40А) and 1T313V (1Т313В).
+    The germanium models (marked ≈) take the middle of each type's gain band. Real ones vary a lot,
+    so builders measure and pick them. Leakage isn't modelled beyond the junctions';
   - JFETs (J201, 2N5457, MPF102, 2N5460);
   - MOSFETs (2N7000, BS170, BS250).
 
@@ -159,6 +162,23 @@ Click a part to edit it in the **Properties** panel on the right. Double-click f
       them; a resistor in series with the capacitor sets a gain in between.
     - LTspice export leaves it out (LTspice has no LM386 model) and adds a note saying so.
 - **Unity buffer:** An ideal buffer, handy for isolating stages.
+- **Charge pump (LT1054):** Makes a supply from the voltage on its V+ pin.
+  - **Inverter** gives the same voltage below ground (−9 V from 9 V), for op-amps on ±9 V: draw
+    them with **All pins** and wire their V− pin to it.
+  - **Doubler** gives about twice it, less two diode drops (16.8 V from 9 V), for headroom.
+  - It sags by its output resistance (10 Ω, or 20 Ω as a doubler) times the current drawn, and
+    draws that current (twice it as a doubler) plus 2.5 mA from V+. The switching itself
+    (25 kHz) isn't simulated.
+  - On the veroboard an inverter is laid out as its 8-pin chip with its 10 µF pump capacitor;
+    a doubler is wired off the board (e.g. a ready-made charge-pump module). LTspice export
+    writes it as an ideal controlled source.
+- **Transformer (TY-141P):** Triad's 10k CT : 10k CT, 1 : 1 audio transformer. Primary 1–3,
+  secondary 4–6, centre taps 2 and 5 (leave them open if unused); 1 and 4 are in phase.
+  - It's modelled with its winding resistances (820 Ω and 1070 Ω, from the datasheet) and about
+    10 H of primary inductance (a builder's measurement: the datasheet doesn't give one), which
+    sets its bass roll-off.
+  - On the veroboard it's wired to pads (its pins are 0.187" apart). LTspice export leaves it out
+    and adds a note saying so.
 - **Supply rail:** A DC voltage (9 V by default; use −9 V parts for a bipolar supply).
 - **Sweepable** (on pots, switches and parts): offers that part in the Sweep menus of the Response
   and Sound panels.

@@ -4,7 +4,7 @@ import { stepSeries } from '../core/eseries';
 import { TAPERS, type TaperKey } from '../core/pots';
 import { fmtEng, parseEng } from '../core/units';
 import { dcOp, type DeviceOp, type OpPoint } from '../engine/dc';
-import { DIODE_MODELS, OPAMP_MODELS, diodeModel, diodeVf, opAmpModel } from '../engine/models';
+import { DIODE_MODELS, OPAMP_MODELS, PUMP_MODELS, TRANSFORMER_MODELS, diodeModel, diodeVf, opAmpModel, pumpModel, transformerModel } from '../engine/models';
 import { BJT_MODELS, JFET_MODELS, MOS_MODELS } from '../engine/semis';
 import { extract, type ErcIssue, type Extraction } from '../schematic/extract';
 import { stuckOpAmps } from '../audio/rails';
@@ -40,11 +40,11 @@ const esc = (s: unknown): string =>
   String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 const PALETTE: { group: string; kinds: PartKind[] }[] = [
-  { group: 'Passive', kinds: ['R', 'C', 'L'] },
+  { group: 'Passive', kinds: ['R', 'C', 'L', 'XFMR'] },
   { group: 'Controls', kinds: ['POT', 'RHEO', 'SW', 'SPDT', 'ONOFFON'] },
   { group: 'Diodes', kinds: ['D', 'LED'] },
   { group: 'Transistors', kinds: ['NPN', 'PNP', 'NJF', 'PJF', 'NMOS', 'PMOS'] },
-  { group: 'Active', kinds: ['OA', 'BUF'] },
+  { group: 'Active', kinds: ['OA', 'BUF', 'PUMP'] },
   { group: 'Connections', kinds: ['IN', 'OUT', 'GND', 'SUPPLY', 'LABEL'] },
 ];
 
@@ -493,6 +493,17 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
       h += row('Forward V', `<span class="vf">${diodeVf(m, 1e-4).toFixed(2)} V at 0.1 mA · ${diodeVf(m, 1e-3).toFixed(2)} V at 1 mA · ${diodeVf(m, 1e-2).toFixed(2)} V at 10 mA</span>`);
     }
     if (p.kind === 'NPN' || p.kind === 'PNP') h += modelSelect(BJT_MODELS, m => m.pol === p.kind.toLowerCase());
+    if (p.kind === 'PUMP') {
+      h += modelSelect(PUMP_MODELS);
+      h += row('Mode', `<select data-field="doubler"><option value="0" ${p.props?.doubler ? '' : 'selected'}>Inverter (−V+)</option><option value="1" ${p.props?.doubler ? 'selected' : ''}>Doubler (about 2 × V+)</option></select>`);
+      const m = pumpModel(p.props?.model ?? 'LT1054');
+      h += `<p class="hint">Makes a supply from V+: ${p.props?.doubler ? 'about twice it, less two diode drops (16.8 V from 9 V), for more headroom' : 'the same voltage below ground (−9 V from 9 V), for op-amps on ±9 V'}. Draw the op-amps with All pins to put them on it. It sags by its output resistance (${m.rout * (p.props?.doubler ? 2 : 1)} Ω) times the current drawn. The switching (and the pump capacitors it needs) isn't simulated.${m.note ? ` ${esc(m.note)}` : ''}</p>`;
+    }
+    if (p.kind === 'XFMR') {
+      h += modelSelect(TRANSFORMER_MODELS);
+      const m = transformerModel(p.props?.model ?? 'TY-141P');
+      h += `<p class="hint">Primary 1–3, secondary 4–6, centre taps 2 and 5 (leave them open if unused); the dotted ends (1 and 4) are in phase. ${m.note ? esc(m.note) : ''}</p>`;
+    }
     if (p.kind === 'NJF' || p.kind === 'PJF') h += modelSelect(JFET_MODELS, m => m.pol === (p.kind === 'NJF' ? 'n' : 'p'));
     if (p.kind === 'NMOS' || p.kind === 'PMOS') h += modelSelect(MOS_MODELS, m => m.pol === (p.kind === 'NMOS' ? 'n' : 'p'));
     if (['D', 'LED', 'NPN', 'PNP', 'NJF', 'PJF', 'NMOS', 'PMOS'].includes(p.kind)) h += '<div data-bias></div>';
@@ -653,6 +664,7 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
     else if (f === 'knob') patch = { props: { knob: el.value.trim() || undefined } };
     else if (f === 'sweep') patch = { props: { sweep: el.checked || undefined } };
     else if (f === 'reverse') patch = { props: { reverse: el.checked || undefined } };
+    else if (f === 'doubler') patch = { props: { doubler: el.value === '1' || undefined } };
     else if (f === 'trim') patch = { props: { trim: el.checked || undefined } };
     else if (f === 'polar') patch = { props: { polar: el.checked || undefined } };
     else if (f === 'ib') {

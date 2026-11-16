@@ -2,7 +2,7 @@
 // the netlist elements each part becomes. Two-terminal parts have pins at (−30, 0) and (30, 0).
 import { potFraction, type TaperKey } from '../core/pots';
 import { clamp, fmtEng } from '../core/units';
-import { OPAMP_MODELS, DIODE_MODELS, opAmpModel } from '../engine/models';
+import { DOUBLER_GAIN, OPAMP_MODELS, DIODE_MODELS, opAmpModel, pumpModel, transformerModel } from '../engine/models';
 import { BJT_MODELS, JFET_MODELS, MOS_MODELS } from '../engine/semis';
 import { GND, type Element, type Node } from '../engine/netlist';
 import type { Pt } from './geometry';
@@ -147,6 +147,51 @@ function lm386(name: string, n: (pin: string) => Node, ib: number): Element[] {
     ...biasCurrent(name, ib, [P(3), P(2)]),
   ];
 }
+
+/**
+ * Charge pump: a source behind the chip's output resistance (−V+ for an inverter, about 2 × V+ for a
+ * doubler) that draws its output current from V+ (twice it for a doubler), plus its quiescent current.
+ */
+function chargePump(name: string, n: (pin: string) => Node, model: string, doubler: boolean): Element[] {
+  const m = pumpModel(model), inp = n('in'), gnd = n('gnd'), out = n('out'), x = `${name}#src`, rout = doubler ? 2 * m.rout : m.rout;
+  return [
+    doubler ? { type: 'E', name: `${name}#e`, p: x, n: gnd, cp: inp, cn: gnd, gain: DOUBLER_GAIN }
+      : { type: 'E', name: `${name}#e`, p: x, n: gnd, cp: gnd, cn: inp, gain: 1 },
+    { type: 'R', name: `${name}#rout`, a: x, b: out, value: rout },
+    // Output current, drawn from V+: into the source for an inverter (its output sinks the load's current), out of it for a doubler.
+    doubler ? { type: 'G', name: `${name}#iin`, p: inp, n: gnd, cp: x, cn: out, gm: 2 / rout }
+      : { type: 'G', name: `${name}#iin`, p: inp, n: gnd, cp: out, cn: x, gm: 1 / rout },
+    { type: 'R', name: `${name}#iq`, a: inp, b: gnd, value: 9 / m.iq },
+  ];
+}
+
+/**
+ * Transformer: an ideal one (every winding's voltage in proportion to its turns) with the primary's
+ * inductance across it and each winding's DC resistance in series. The core is a node whose voltage is
+ * the full primary's: each winding is a source of (its turns ÷ the primary's) × that voltage, and puts
+ * that many times its current back into the core, where the primary inductance takes what's left (the
+ * magnetising current). Centre-tapped windings are two halves.
+ */
+function transformer(name: string, n: (pin: string) => Node, model: string): Element[] {
+  const m = transformerModel(model), core = `${name}#core`;
+  const halves: [string, string, number, number][] = [
+    ['1', '2', 0.5, m.rp / 2], ['2', '3', 0.5, m.rp / 2],
+    ['4', '5', 0.5 * m.ratio, m.rs / 2], ['5', '6', 0.5 * m.ratio, m.rs / 2],
+  ];
+  return [
+    { type: 'L', name: `${name}#lp`, a: core, b: GND, value: m.lp },
+    ...halves.flatMap(([a, b, turns, r], i): Element[] => {
+      const mid = `${name}#w${i}`;
+      return [
+        { type: 'E', name: `${name}#e${i}`, p: n(a), n: mid, cp: core, cn: GND, gain: turns, floating: true },
+        { type: 'R', name: `${name}#r${i}`, a: mid, b: n(b), value: r },
+        { type: 'G', name: `${name}#g${i}`, p: GND, n: core, cp: mid, cn: n(b), gm: turns / r },
+      ];
+    }),
+  ];
+}
+/** Transformer coils: four bumps down x, toward the core (+1: bulging right). */
+const coil = (x: number, dir: 1 | -1) => `<path fill="none" d="M ${x} -20${` a5 5 0 0 ${dir > 0 ? 1 : 0} 0 10`.repeat(4)}"/>`;
 
 /** Net label line length: room for the name (≈ 6.5 units per character) plus margins. */
 export const labelLen = (p: SchPart): number => Math.max(20, Math.ceil(((p.props?.name || 'NET').length * 6.5 + 10) / 10) * 10);
@@ -335,6 +380,28 @@ export const PARTS: Record<PartKind, PartSpec> = {
     draw: () => line(-20, 0, -11, 0) + polygon([[-11, -11], [-11, 11], [11, 0]]) + line(11, 0, 20, 0),
     valueText: () => '×1',
     elements: (p, n) => [{ type: 'E', name: p.ref || p.id, p: n('out'), n: GND, cp: n('in'), cn: GND, gain: 1 }],
+  },
+  PUMP: {
+    // A box with V+ in, the output, and ground below; the renderer names the pins inside it.
+    label: 'Charge pump', box: [-40, -15, 40, 30], avoid: [0, 1], labelPad: 6,
+    pins: [{ name: 'in', at: [-40, 0], label: 'V+' }, { name: 'out', at: [40, 0], label: 'OUT' }, { name: 'gnd', at: [0, 30], label: 'GND' }],
+    draw: () => line(-40, 0, -25, 0) + line(25, 0, 40, 0) + line(0, 15, 0, 30) + polygon([[-25, -15], [25, -15], [25, 15], [-25, 15]]),
+    valueText: p => `${p.props?.model ?? 'LT1054'} ${p.props?.doubler ? '2×V' : '−V'}`,
+    elements: (p, n) => chargePump(p.ref || p.id, n, p.props?.model ?? 'LT1054', !!p.props?.doubler),
+  },
+  XFMR: {
+    // Primary 1 (dot) – 2 (centre tap) – 3 on the left, secondary 4 (dot) – 5 – 6 on the right, the core between.
+    label: 'Transformer', box: [-30, -24, 30, 24], labelPad: 14,
+    pins: [
+      { name: '1', at: [-30, -20] }, { name: '2', at: [-30, 0], optional: true }, { name: '3', at: [-30, 20] },
+      { name: '4', at: [30, -20] }, { name: '5', at: [30, 0], optional: true }, { name: '6', at: [30, 20] },
+    ],
+    draw: () => line(-30, -20, -10, -20) + line(-30, 0, -10, 0) + line(-30, 20, -10, 20) + coil(-10, 1)
+      + line(30, -20, 10, -20) + line(30, 0, 10, 0) + line(30, 20, 10, 20) + coil(10, -1)
+      + line(-2, -22, -2, 22) + line(2, -22, 2, 22)
+      + '<circle class="dot" cx="-16" cy="-17" r="1.8"/><circle class="dot" cx="16" cy="-17" r="1.8"/>',
+    valueText: p => p.props?.model ?? 'TY-141P',
+    elements: (p, n) => transformer(p.ref || p.id, n, p.props?.model ?? 'TY-141P'),
   },
   GND: {
     label: 'Ground', box: [-10, 0, 10, 14], pins: [{ name: 'g', at: [0, 0] }],

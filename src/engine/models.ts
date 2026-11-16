@@ -75,3 +75,32 @@ export const diodeModel = (key: string): DiodeModel => DIODE_MODELS[key] || DIOD
 /** Forward voltage at current i (A), as the simulator models the diode (thermal voltage at 300 K). */
 export const diodeVf = (m: Pick<DiodeModel, 'is' | 'n'>, i: number): number => m.n * VT * Math.log(i / m.is + 1);
 export const opAmpModel = (key: string): OpAmpModel => OPAMP_MODELS[key] || OPAMP_MODELS.ideal;
+
+/**
+ * Charge pumps (switched-capacitor voltage converters), as the supply they make: an inverter gives
+ * −V+ (a −9 V rail from a 9 V battery, for ±9 V op-amps) and a doubler about 2 × V+ less two diode
+ * drops (18 V-ish from 9 V, for headroom). Each is a source behind its output resistance that draws its
+ * output current (twice it for a doubler) plus its quiescent current from V+. The switching itself
+ * (25 kHz for the LT1054, far above the audio band) isn't simulated.
+ */
+export interface PumpModel { label: string; /** Output resistance (Ω), inverter. */ rout: number; /** Quiescent supply current (A). */ iq: number; note?: string }
+export const PUMP_MODELS: Record<string, PumpModel> = {
+  LT1054: { label: 'LT1054 (25 kHz)', rout: 10, iq: 2.5e-3, note: 'LT1054 datasheet: 10 Ω output resistance (typical, inverter), 2.5 mA quiescent current.' },
+};
+export const pumpModel = (key: string): PumpModel => PUMP_MODELS[key] || PUMP_MODELS.LT1054;
+/** A doubler's output: 2 × V+ less two diode drops, here at a 9 V supply (16.8 V), as a fraction. */
+export const DOUBLER_GAIN = 2 - 1.2 / 9;
+
+/**
+ * Audio transformers: turns ratio (secondary : primary), the primary's inductance (with the secondary
+ * open; it sets the low-frequency roll-off), each winding's DC resistance, and whether the windings are
+ * centre-tapped (pins 2 and 5). Pins 1 and 4 are the dotted (in-phase) ends.
+ */
+export interface TransformerModel { label: string; ratio: number; lp: number; rp: number; rs: number; note?: string; approx?: boolean }
+export const TRANSFORMER_MODELS: Record<string, TransformerModel> = {
+  'TY-141P': {
+    label: 'TY-141P (Triad, 10k CT : 10k CT)', ratio: 1, lp: 10, rp: 820, rs: 1070, approx: true,
+    note: 'Triad TY-141P datasheet: 1 : 1, 10 kΩ CT both sides, DC resistance 820 Ω (primary, 1–3) and 1070 Ω (secondary, 4–6), 200 Hz–15 kHz ±2 dB, 4 mA DC unbalance at most. The datasheet gives no inductance: about 10 H is a builder\'s measurement.',
+  },
+};
+export const transformerModel = (key: string): TransformerModel => TRANSFORMER_MODELS[key] || TRANSFORMER_MODELS['TY-141P'];

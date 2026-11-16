@@ -654,7 +654,7 @@ export function importAsc(text: string, asyTexts: Record<string, string> = {}, n
         if (exact && BJT_MODELS[exact].pol === kind.toLowerCase()) return { props: { model: exact } };
         const t = models.get(v.toLowerCase());
         const pnp = t ? t === 'PNP' : kind === 'PNP';
-        const sub = pnp ? (/ac1|oc\d|nkt|2sb|germ/i.test(v) ? 'AC128' : '2N3906') : '2N3904';
+        const sub = pnp ? (/ac1|oc\d|nkt|2sb|germ|^[gm]t?\d|^mp\d|^1t\d/i.test(v) ? 'AC128' : '2N3906') : '2N3904';
         note(`${ref}: transistor "${v || kind}" isn't in the library; using ${sub}.`);
         return { kind: pnp ? 'PNP' : 'NPN', props: { model: sub } };
       }

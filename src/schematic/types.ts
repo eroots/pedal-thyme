@@ -3,7 +3,7 @@
 import type { TaperKey } from '../core/pots';
 
 export type PartKind =
-  | 'R' | 'C' | 'L' | 'POT' | 'RHEO' | 'D' | 'LED' | 'NPN' | 'PNP' | 'NJF' | 'PJF' | 'NMOS' | 'PMOS' | 'SW' | 'SPDT' | 'ONOFFON' | 'OA' | 'BUF'
+  | 'R' | 'C' | 'L' | 'POT' | 'RHEO' | 'D' | 'LED' | 'NPN' | 'PNP' | 'NJF' | 'PJF' | 'NMOS' | 'PMOS' | 'SW' | 'SPDT' | 'ONOFFON' | 'OA' | 'BUF' | 'PUMP' | 'XFMR'
   | 'GND' | 'SUPPLY' | 'LABEL' | 'IN' | 'OUT' | 'PROBE';
 
 /** Rotation in degrees, clockwise on screen. */
@@ -42,6 +42,8 @@ export interface PartProps {
   ib?: number;
   /** Op-amps: "all" draws the 8-pin package with every pin, supplies included (LM386: always). */
   pins?: 'all';
+  /** Charge pumps: a doubler (about 2 × V+) rather than an inverter (−V+). */
+  doubler?: boolean;
 }
 
 export interface SchPart {

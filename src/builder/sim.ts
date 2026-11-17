@@ -103,6 +103,45 @@ export function sweepTargets(doc: Schematic, knobs = false): SweepTarget[] {
   ];
 }
 
+/** The highest level on a curve, in dB. */
+export const peakDb = (mag: number[]): number => mag.reduce((m, y) => (isFinite(y) && y > m ? y : m), -Infinity);
+/** Knobs that only set how loud it is: one moves the whole curve, so a plot's scale follows it instead. */
+const LOUDNESS = /\b(vol|volume|level|output|master)\b/i;
+/** The most headroom knobs may claim: a plot still has to show the curve as it is. */
+const MAX_LIFT = 30;
+/** A pedal's peak level in dB: as set, with its knobs at noon, and the highest a turn of one knob from noon takes it. */
+export interface KnobReach { now: number; noon: number; reach: number }
+/**
+ * How high a pedal's response can peak as its knobs turn, for a plot's scale: with every knob at noon,
+ * the highest peak when one of them is turned most of the way either way (to 1 or 9 of 10). It doesn't
+ * depend on where those knobs are now, so a scale that covers it stays put while a knob turns, until the
+ * curve nears its top. Volume knobs stay as set (the scale follows them), as do trimpots and switches.
+ * `wrap`: what the pedal sits in (the stages before it), if anything. Null if it can't be simulated.
+ */
+export function knobReach(doc: Schematic, freqs: number[], term?: Term | null, wrap: (x: Extraction) => Extraction = x => x): KnobReach | null {
+  const peak = (d: Schematic): number => {
+    const ex = extract(d);
+    return ex.issues.some(i => i.severity === 'error') ? -Infinity : peakDb(simulate(wrap(ex), [], freqs, term).out.mag);
+  };
+  const now = peak(doc);
+  if (!isFinite(now)) return null;
+  const knobs = sweepTargets(doc, true).filter(t => t.id.startsWith('turn:')).map(t => t.id.slice(5))
+    .filter(id => { const part = doc.parts.find(p => p.id === id); return part && !part.props?.trim && !LOUDNESS.test(knobName(doc, part)); });
+  const mid = knobs.reduce((d, id) => updatePart(d, id, { props: { turn: 0.5 } }), doc), noon = peak(mid);
+  if (!isFinite(noon)) return { now, noon: now, reach: now };
+  let reach = noon;
+  for (const id of knobs) for (const turn of [0.1, 0.9]) reach = Math.max(reach, peak(updatePart(mid, id, { props: { turn } })));
+  return { now, noon, reach: Math.min(reach, noon + MAX_LIFT) };
+}
+/**
+ * The same for pedals in a row, from the row's peak as set: about where it would peak with every knob
+ * at noon, plus the most that one knob of one pedal adds.
+ */
+export function stackReach(outPeak: number, pedals: KnobReach[]): number {
+  if (!pedals.length) return -Infinity;
+  return outPeak - pedals.reduce((sum, p) => sum + (p.now - p.noon), 0) + Math.max(...pedals.map(p => p.reach - p.noon));
+}
+
 const withPart = (doc: Schematic, id: string, patch: (p: SchPart) => SchPart): Schematic =>
   ({ ...doc, parts: doc.parts.map(p => (p.id === id ? patch(p) : p)) });
 

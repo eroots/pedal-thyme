@@ -18,7 +18,7 @@ import { decodeLtspice } from '../ltspice/asc';
 import { importAsc } from '../ltspice/import';
 import { initFrontPanel, type DocHost, type FrontPanel } from './frontpanel';
 import { extract } from '../schematic/extract';
-import { impedances, simulate, sweepTargets, sweepVariants } from './sim';
+import { impedances, knobReach, peakDb, simulate, stackReach, sweepTargets, sweepVariants } from './sim';
 import { initSoundPanel } from './sound';
 
 const $ = <T extends HTMLElement = HTMLInputElement>(sel: string): T => document.querySelector(sel) as T;
@@ -403,7 +403,10 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
   const showStages = () => $('#pbStages').checked;
   $('#pbStages').addEventListener('change', () => schedule());
   /** Compare mode: each pedal's own response, and its curves at each setting of its sweep (if any). */
-  let cmp: { label: string; color: string; mag: number[]; sweep: { label: string; color: string; mag: number[] }[] }[] | null = null;
+  let cmp: { label: string; color: string; mag: number[]; reach: number; sweep: { label: string; color: string; mag: number[] }[] }[] | null = null;
+  /** Where a turn of a knob can take a curve's peak (knobReach), which the scale covers: each pedal's in Compare (`reach` above), the board's in Stack. */
+  let boardReach = -Infinity;
+  const reachOf = (tab: string) => { const doc = host.doc(tab); return doc ? knobReach(doc, freqGrid(...fRange(), 40), term()) : null; };
   /** Fix scale: the dB range kept while it's ticked. */
   let locked: [number, number] | null = null;
   $('#pbFix').addEventListener('change', e => { locked = (e.target as HTMLInputElement).checked ? range(series()) : null; draw(); });
@@ -440,7 +443,7 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
         const ex = extract(v.doc);
         return ex.issues.some(x => x.severity === 'error') ? [] : [{ label: `${nameOf(p.tab)}: ${v.label}`, color: fade(color, 0.25 + 0.6 * v.r), mag: simulate(ex, [], freqs, term()).out.mag }];
       });
-      return { label: nameOf(p.tab), color, mag: simulate(host.ex(p.tab)!, [], freqs, term()).out.mag, sweep };
+      return { label: nameOf(p.tab), color, mag: simulate(host.ex(p.tab)!, [], freqs, term()).out.mag, reach: reachOf(p.tab)?.reach ?? -Infinity, sweep };
     });
     const bad = on.filter(p => hasErrors(p.tab)).map(p => nameOf(p.tab)), off = board.pedals.length - on.length;
     msg.innerHTML = (cmp.length ? `Each pedal on its own (guitar → pedal → amp): ${cmp.map(c => `${esc(c.label)} ${at(c.mag, 1000)} @ 1 kHz`).join(' · ')}.` : 'No pedals to compare: switch some on.') +
@@ -457,6 +460,7 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
     freqs = freqGrid(...fRange(), 300);
     const full = simulate(c.ex, c.probes, freqs, term());
     res = showStages() ? full : { ...full, probes: [] };
+    boardReach = stackReach(peakDb(full.out.mag), onPedals().filter(p => !hasErrors(p.tab)).flatMap(p => reachOf(p.tab) ?? []));
     const loads = loadings(full.probes.map(p => p.mag));
     const route = ['Guitar', ...(c.names.length ? c.names : ['(all pedals bypassed)']), 'Amp'].map(esc).join(' → ');
     msg.innerHTML = `${route}. Output: ${at(res.out.mag, 100)} @ 100 Hz · ${at(res.out.mag, 1000)} @ 1 kHz · ${at(res.out.mag, 5000)} @ 5 kHz.` +
@@ -492,7 +496,8 @@ export function initBoard(host: BoardHost, show: () => void): BoardUi {
       { vals: res.out.mag, color: cssVar('--accent'), width: 2.4, label: 'Board output' },
     ];
   }
-  const range = (s: PlotSeries[]): [number, number] => magRange(s.map(x => x.vals));
+  const range = (s: PlotSeries[]): [number, number] => magRange(s.map(x => x.vals),
+    cmp ? Math.max(-Infinity, ...cmp.map(c => c.reach)) : res ? boardReach : undefined);
   function draw(): void {
     const cv = $<HTMLCanvasElement>('#pbPlot'), list = series();
     if (!list.length) { cv.getContext('2d')?.clearRect(0, 0, cv.width, cv.height); $('#pbLegend').innerHTML = ''; return; }

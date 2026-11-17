@@ -442,20 +442,14 @@ function compute(): void {
   draw();
 }
 const cv = $<HTMLCanvasElement>('#vPlot');
-/** Fix scale: the dB range kept while it's ticked, so a curve moves when a knob turns, not the scale. */
-let locked: [number, number] | null = null;
-const fix = $('#vFix');
-fix.addEventListener('change', () => {
-  locked = fix.checked && lines.length ? magRange(lines.map(l => l.mag)) : null;
-  fix.checked = !!locked;
-  draw();
-});
+/** The plot's dB scale, the same for every pedal and setting: a turn of a knob moves the curve, never the scale. */
+const SCALE: [number, number] = [-30, 52];
 function draw(): void {
   if (!lines.length) { cv.getContext('2d')?.clearRect(0, 0, cv.width, cv.height); $('#vLegend').innerHTML = ''; return; }
   if (!cv.clientWidth) return;   // the panel is closed: it is drawn when it opens
   const series: PlotSeries[] = lines.map(l => ({ vals: l.mag, color: l.color, width: l.dash ? 1.6 : 2.2, label: l.label, ...(l.dash ? { dash: [5, 3] } : {}) }));
-  const [y0, y1] = locked ?? magRange(series.map(s => s.vals));
-  drawPlot(cv, { freqs: FREQS, fr: RANGE, y0, y1, step: (y1 - y0) > 48 ? 12 : 6, unit: '', hoverF, series });
+  const [y0, y1] = SCALE;
+  drawPlot(cv, { freqs: FREQS, fr: RANGE, y0, y1, step: 12, unit: '', hoverF, series });
   $('#vLegend').innerHTML = lines.map(l => `<span><span class="sw" style="background:${l.dash ? `repeating-linear-gradient(90deg, ${l.color} 0 4px, transparent 4px 7px)` : l.color}"></span>${esc(l.label)}</span>`).join('');
 }
 cv.addEventListener('pointermove', e => {

@@ -96,6 +96,41 @@ describe('pedalboard modes and incomplete pedals', () => {
     expect(b.pedals).toEqual([{ tab: 't1', on: true, sweep: 'pos:SW1' }, { tab: 't2', on: true }]);
   });
 
+  it('a plot leaves headroom for a turn of any knob but the volume', async () => {
+    const { knobReach, knobName, peakDb, simulate, stackReach, sweepTargets } = await import('../src/builder/sim');
+    const { TEMPLATES } = await import('../src/builder/templates');
+    const { extract } = await import('../src/schematic/extract');
+    const { updatePart } = await import('../src/builder/doc');
+    const { magRange } = await import('../src/ui/plot');
+    const { freqGrid } = await import('../src/playground/analysis');
+    const doc = TEMPLATES.find(t => t.id === 'ts')!.build(), freqs = freqGrid(20, 20000, 40);
+    const peak = (d: typeof doc) => peakDb(simulate(extract(d), [], freqs, null).out.mag);
+    const knobs = sweepTargets(doc, true).filter(t => t.id.startsWith('turn:')).map(t => doc.parts.find(p => p.id === t.id.slice(5))!);
+    const quiet = knobs.filter(p => !/level|vol/i.test(knobName(doc, p))), loud = knobs.filter(p => !quiet.includes(p));
+    expect(quiet.length).toBeGreaterThan(0);
+    expect(loud.length).toBeGreaterThan(0);
+    const noon = quiet.reduce((d, p) => updatePart(d, p.id, { props: { turn: 0.5 } }), doc);
+    const r = knobReach(noon, freqs, null)!;
+    expect(r.now).toBeCloseTo(r.noon, 9);
+    expect(r.reach).toBeGreaterThan(r.noon);
+    expect(r.reach).toBeLessThanOrEqual(r.noon + 30);
+    // Each knob at 1 and 9 of 10 stays within the reach, and the reach stays put as it turns.
+    for (const p of quiet) for (const turn of [0.1, 0.9]) {
+      const turned = updatePart(noon, p.id, { props: { turn } });
+      expect(peak(turned)).toBeLessThanOrEqual(r.reach + 1e-9);
+      expect(knobReach(turned, freqs, null)!.reach).toBeCloseTo(r.reach, 9);
+    }
+    // The volume moves the reach with the curve.
+    const quieter = knobReach(updatePart(noon, loud[0].id, { props: { turn: 0.2 } }), freqs, null)!;
+    expect(quieter.reach).toBeLessThan(r.reach);
+    // In a row: one pedal alone reaches what it does on its own, wherever its knobs are.
+    const up = knobReach(updatePart(noon, quiet[0].id, { props: { turn: 0.9 } }), freqs, null)!;
+    expect(stackReach(up.now, [up])).toBeCloseTo(r.reach, 9);
+    // The scale's top covers the reach, with a little to spare.
+    expect(magRange([[0, -10]], 10)[1]).toBe(18);
+    expect(magRange([[0, -10]])[1]).toBe(6);
+  }, 30000);   // its imports are slow when the whole suite runs at once
+
   it('a pedal on the board can sweep any of its knobs and switches, but not a trimpot', async () => {
     const { sweepTargets } = await import('../src/builder/sim');
     const { TEMPLATES } = await import('../src/builder/templates');

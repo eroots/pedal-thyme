@@ -7,7 +7,7 @@ import type { Schematic } from '../schematic/types';
 import { freqGrid } from '../playground/analysis';
 import { LOAD_PRESETS, S, SRC_PRESETS, fRange, sweepColor } from '../playground/state';
 import { cssVar, drawPlot, magRange, PLOT_MARGIN, type PlotSeries } from '../ui/plot';
-import { band, impedances, probesOf, simulate, sweepTargets, sweepVariants, toleranceVariants, type SimResult } from './sim';
+import { band, impedances, knobReach, probesOf, simulate, sweepTargets, sweepVariants, toleranceVariants, type SimResult } from './sim';
 import { extract } from '../schematic/extract';
 import type { ProjectSim } from './files';
 
@@ -107,6 +107,8 @@ export function initSimPanel(): SimPanel {
   let cmp: { label: string; mag: number[]; ph: number[] } | null = null;
   let hoverF: number | null = null;
   let locked: [number, number] | null = null;
+  /** Where a turn of a knob can take the output's peak (knobReach): the scale covers it. */
+  let reach = -Infinity;
   let rafId = 0, bandTimer: ReturnType<typeof setTimeout> | undefined;
 
   const save = () => { try { localStorage.setItem(LS_KEY, JSON.stringify(st)); } catch { /* ignore */ } };
@@ -232,6 +234,7 @@ export function initSimPanel(): SimPanel {
     const probes = probesOf(doc, ex), t = termOf(up);
     res = simulate(sx, probes, freqs, t);
     ideal = t ? simulate(sx, [], freqs, null) : null;
+    reach = knobReach(doc, freqGrid(...fRange(), 40), t, W)?.reach ?? -Infinity;
     // Every combination of the two sweeps (the second's settings within each of the first's).
     const second = !!st.sweep && !!st.sweep2 && st.sweep2 !== st.sweep;
     sweep2Labels = [];
@@ -308,7 +311,7 @@ export function initSimPanel(): SimPanel {
     return out;
   }
   function currentRange(): [number, number] {
-    return magRange(seriesList('mag').map(s => s.vals).concat(tolBand && st.showOut ? [tolBand.hi] : []));
+    return magRange(seriesList('mag').map(s => s.vals).concat(tolBand && st.showOut ? [tolBand.hi] : []), res && st.showOut ? reach : undefined);
   }
   function draw(): void {
     const mc = $<HTMLCanvasElement>('#bSimCanvas'), pc = $<HTMLCanvasElement>('#bSimPhase');

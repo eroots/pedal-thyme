@@ -150,12 +150,16 @@ export function drawPlot(canvas: HTMLCanvasElement, cfg: PlotConfig): void {
   }
 }
 
-/** A tidy dB range (multiples of 6 dB, 18–72 dB tall) covering the given curves. */
-export function magRange(arrays: number[][]): [number, number] {
+/**
+ * A tidy dB range (multiples of 6 dB, 18–72 dB tall) covering the given curves. `reach`: a level the top
+ * must cover too, such as where a turn of a knob would take a curve, so the turn stays on the scale.
+ */
+export function magRange(arrays: number[][], reach = -Infinity): [number, number] {
   let mx = -Infinity, mn = Infinity;
   for (const a of arrays) for (const y of a) if (isFinite(y)) { if (y > mx) mx = y; if (y < mn) mn = y; }
   if (!isFinite(mx)) { mx = 0; mn = -40; }
-  const top = Math.ceil((mx + 2) / 6) * 6;
+  if (isFinite(reach) && reach > mx) mx = reach;
+  const top = Math.ceil((mx + 3) / 6) * 6;
   let bot = Math.floor((mn - 2) / 6) * 6;
   bot = Math.max(bot, top - 72);
   if (top - bot < 18) bot = top - 18;

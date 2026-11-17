@@ -257,7 +257,7 @@ The frequency response of the pedal (the **Output** curve), plus a curve for eve
   with the switches in a row of their own underneath.
 - **Tolerance:** The spread from the R and C tolerances set in the header.
 - **Phase:** Adds a phase plot.
-- **Fix scale:** Keeps the dB range fixed while you change values.
+- **Fix scale:** Keeps the dB range fixed while you change values. Without it the scale follows the curves, leaving room at the top for where a turn of any knob but the volume would take them.
 - **Sweep:** Overlays curves for several settings of a Sweepable part, with **Steps** setting how
   many.
   - **and** adds a second sweep and draws every combination. For example, 5 Drive settings × 3
@@ -403,7 +403,7 @@ Chain pedals together: Guitar → pedals → Amp.
   - **Sweep** on a pedal's card plots it at several settings of one of its knobs or switches (or
     anything marked Sweepable), fading from the first setting to the last, around its curve as
     set. Each pedal can sweep a knob of its own; **Steps** sets how many settings.
-- **Fix scale:** Keeps the dB range fixed while you turn knobs or switch pedals.
+- **Fix scale:** Keeps the dB range fixed while you turn knobs or switch pedals. Without it the scale follows the curves, leaving room at the top for where a turn of any knob but the volume would take them.
 - **Sound:** The same panel as the Builder's, for the whole board.
 - **Badges:** A pedal with problems is flagged on its card. The readout explains the problem: an
   error, a warning, or "no signal" when nothing gets from its input jack to its output jack.

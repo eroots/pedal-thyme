@@ -2,7 +2,7 @@
 // the netlist elements each part becomes. Two-terminal parts have pins at (−30, 0) and (30, 0).
 import { potFraction, type TaperKey } from '../core/pots';
 import { clamp, fmtEng } from '../core/units';
-import { DOUBLER_GAIN, OPAMP_MODELS, DIODE_MODELS, opAmpModel, pumpModel, transformerModel } from '../engine/models';
+import { DOUBLER_GAIN, OPAMP_MODELS, DIODE_MODELS, opAmpModel, pumpModel, pumpRout, transformerModel } from '../engine/models';
 import { BJT_MODELS, JFET_MODELS, MOS_MODELS, bjtKey, bjtModel } from '../engine/semis';
 import { GND, type Element, type Node } from '../engine/netlist';
 import type { Pt } from './geometry';
@@ -41,9 +41,10 @@ export interface PartSpec {
   labelPad?: number;
   /**
    * Netlist elements; `n(pin)` gives the net of a pin, and `used(pin)` (when known) whether anything
-   * else connects to it. Labels/jacks/ground return none.
+   * else connects to it. `caps(a, b)` (when known) is the capacitance between two nets, for parts whose
+   * behaviour depends on the capacitors around them (a charge pump's). Labels/jacks/ground return none.
    */
-  elements(p: SchPart, n: (pin: string) => Node, used?: (pin: string) => boolean): Element[];
+  elements(p: SchPart, n: (pin: string) => Node, used?: (pin: string) => boolean, caps?: (a: Node, b: Node) => number): Element[];
 }
 
 /* ---------- Drawing helpers ---------- */
@@ -96,6 +97,18 @@ function opAmpPins(p: SchPart): PinSpec[] {
     ...(DIP_OPTIONAL[view].includes(i + 1) ? { optional: true } : {}),
     ...(view === 'dual' && DUAL_GROUP[i + 1] ? { group: DUAL_GROUP[i + 1] } : {}),
   }));
+}
+
+/* ---------- Charge pumps: the box (V+, OUT, GND) or the 8-pin package ---------- */
+export const pumpAllPins = (p: SchPart): boolean => p.props?.pins === 'all';
+const PUMP_BOX: PinSpec[] = [{ name: 'in', at: [-40, 0], label: 'V+' }, { name: 'out', at: [40, 0], label: 'OUT' }, { name: 'gnd', at: [0, 30], label: 'GND' }];
+const PUMP_LABELS = ['FB', 'CAP+', 'GND', 'CAP−', 'OUT', 'REF', 'OSC', 'V+'];
+/** Feedback/shutdown, the reference and the oscillator pin may be left open. */
+const PUMP_DIP: PinSpec[] = DIP_AT.map((at, i) => ({ name: String(i + 1), at, label: PUMP_LABELS[i], ...([1, 6, 7].includes(i + 1) ? { optional: true } : {}) }));
+/** A charge pump's pins between its box and its package: V+ is 8, ground 3, the output 5. */
+export function pumpPinMap(toAll: boolean): Record<string, string> {
+  const m: Record<string, string> = { in: '8', gnd: '3', out: '5' };
+  return toAll ? m : Object.fromEntries(Object.entries(m).map(([a, b]) => [b, a]));
 }
 
 /**
@@ -162,6 +175,38 @@ function chargePump(name: string, n: (pin: string) => Node, model: string, doubl
     doubler ? { type: 'G', name: `${name}#iin`, p: inp, n: gnd, cp: x, cn: out, gm: 2 / rout }
       : { type: 'G', name: `${name}#iin`, p: inp, n: gnd, cp: out, cn: x, gm: 1 / rout },
     { type: 'R', name: `${name}#iq`, a: inp, b: gnd, value: 9 / m.iq },
+  ];
+}
+
+/**
+ * Charge pump, all 8 pins: the chip's switching action, averaged. Its pump capacitor (C1, pins 2 to 4)
+ * is charged to V+ − GND, then put across GND − OUT, so it holds OUT at GND − (V+ − GND) behind
+ * 1 / (f × C1) plus its switches' resistance; the current that takes is drawn from V+ and put into GND
+ * (twice it, with the output's). Relative to its own pins, so it works however they're wired: pin 3
+ * on the input and 5 grounded makes a doubler at pin 8. Pulling FB to GND shuts it down. A divider on
+ * FB (regulation) isn't modelled: it runs unregulated.
+ */
+function chargePumpChip(name: string, n: (pin: string) => Node, model: string, used: (pin: string) => boolean, caps: (a: Node, b: Node) => number): Element[] {
+  const m = pumpModel(model), P = (k: number) => n(String(k)), x = (s: string) => `${name}#${s}`;
+  const vp = P(8), gnd = P(3), out = P(5), off = P(1) === gnd;
+  const BLEED = 10e6;
+  const els: Element[] = [
+    // The pins the switches drive have a DC level even while open: CAP+ between V+ and GND, CAP− between GND and OUT.
+    { type: 'R', name: x('b2p'), a: P(2), b: vp, value: BLEED }, { type: 'R', name: x('b2g'), a: P(2), b: gnd, value: BLEED },
+    { type: 'R', name: x('b4g'), a: P(4), b: gnd, value: BLEED }, { type: 'R', name: x('b4o'), a: P(4), b: out, value: BLEED },
+    { type: 'R', name: x('b5'), a: out, b: gnd, value: BLEED },
+    { type: 'R', name: x('iq'), a: vp, b: gnd, value: 9 / (off ? 100e-6 : m.iq) },
+  ];
+  if (used('1') && !off) els.push({ type: 'R', name: x('b1'), a: P(1), b: gnd, value: BLEED });
+  if (used('7')) els.push({ type: 'R', name: x('b7'), a: P(7), b: gnd, value: BLEED });
+  if (used('6') && !off) els.push({ type: 'V', name: x('vref'), p: x('ref'), n: gnd, dc: m.vref }, { type: 'R', name: x('rref'), a: x('ref'), b: P(6), value: 100 });
+  if (off) return els;
+  const { rout } = pumpRout(m, caps(P(2), P(4)), caps(P(7), gnd) + (gnd === GND ? 0 : caps(P(7), GND)));
+  const src = x('src');
+  return [...els,
+    { type: 'E', name: x('e'), p: src, n: gnd, cp: gnd, cn: vp, gain: 1, floating: true },
+    { type: 'R', name: x('rout'), a: src, b: out, value: rout },
+    { type: 'G', name: x('iin'), p: vp, n: gnd, cp: out, cn: src, gm: 1 / rout },
   ];
 }
 
@@ -401,12 +446,19 @@ export const PARTS: Record<PartKind, PartSpec> = {
     elements: (p, n) => [{ type: 'E', name: p.ref || p.id, p: n('out'), n: GND, cp: n('in'), cn: GND, gain: 1 }],
   },
   PUMP: {
-    // A box with V+ in, the output, and ground below; the renderer names the pins inside it.
+    // A box with V+ in, the output, and ground below (the renderer names the pins inside it), or the 8-pin package.
     label: 'Charge pump', box: [-40, -15, 40, 30], avoid: [0, 1], labelPad: 6,
-    pins: [{ name: 'in', at: [-40, 0], label: 'V+' }, { name: 'out', at: [40, 0], label: 'OUT' }, { name: 'gnd', at: [0, 30], label: 'GND' }],
-    draw: () => line(-40, 0, -25, 0) + line(25, 0, 40, 0) + line(0, 15, 0, 30) + polygon([[-25, -15], [25, -15], [25, 15], [-25, 15]]),
-    valueText: p => `${p.props?.model ?? 'LT1054'} ${p.props?.doubler ? '2×V' : '−V'}`,
-    elements: (p, n) => chargePump(p.ref || p.id, n, p.props?.model ?? 'LT1054', !!p.props?.doubler),
+    pins: PUMP_BOX,
+    pinsOf: p => (pumpAllPins(p) ? PUMP_DIP : PUMP_BOX),
+    boxOf: p => (pumpAllPins(p) ? [-50, -40, 50, 40] : [-40, -15, 40, 30]),
+    draw: p => (pumpAllPins(p)
+      ? DIP_AT.map(([x, y]) => line(x, y, x < 0 ? -30 : 30, y)).join('') + polygon([[-30, -40], [30, -40], [30, 40], [-30, 40]])
+        + '<path class="notch" d="M -7 -40 A 7 7 0 0 0 7 -40"/>'
+      : line(-40, 0, -25, 0) + line(25, 0, 40, 0) + line(0, 15, 0, 30) + polygon([[-25, -15], [25, -15], [25, 15], [-25, 15]])),
+    valueText: p => (pumpAllPins(p) ? p.props?.model ?? 'LT1054' : `${p.props?.model ?? 'LT1054'} ${p.props?.doubler ? '2×V' : '−V'}`),
+    elements: (p, n, used, caps) => (pumpAllPins(p)
+      ? chargePumpChip(p.ref || p.id, n, p.props?.model ?? 'LT1054', used ?? (() => true), caps ?? (() => 0))
+      : chargePump(p.ref || p.id, n, p.props?.model ?? 'LT1054', !!p.props?.doubler)),
   },
   XFMR: {
     // Primary 1 (dot) – 2 (centre tap) – 3 on the left, secondary 4 (dot) – 5 – 6 on the right, the core between.

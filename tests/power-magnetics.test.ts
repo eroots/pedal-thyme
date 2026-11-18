@@ -7,6 +7,7 @@ import { exportAsc } from '../src/ltspice/export';
 import { boardSpec } from '../src/vero/spec';
 import { sch } from '../src/schematic/build';
 import { extract } from '../src/schematic/extract';
+import { partPins, pumpPinMap } from '../src/schematic/library';
 
 const db = (x: number) => 20 * Math.log10(x);
 
@@ -87,6 +88,66 @@ describe('charge pump', () => {
     expect(bomRows(pump(false, 1e3)).find(r => r.part === 'Charge pump')).toMatchObject({ value: 'LT1054', refs: ['U1'] });
     const asc = exportAsc(pump(false, 1e3));
     expect(asc.replace(/\r/g, '')).toMatch(/SYMBOL e .*\nSYMATTR InstName U1\nSYMATTR Value 1/);
+  });
+});
+
+describe('charge pump, all 8 pins', () => {
+  type Wiring = { vp: string; gnd: string; out: string; fb?: string; c1?: number; cosc?: number };
+  /** An LT1054 drawn with all its pins, each pin on a named net ('0' is ground); C1 across pins 2 and 4; a load on the "VO" net. */
+  const chip = (w: Wiring, load = 1e3) => {
+    const b = sch().part('PUMP', 'U1', 0, 0, 0, undefined, { props: { model: 'LT1054', pins: 'all' } });
+    const lbl = (x: number, y: number, net: string) => (net === '0' ? b.GND(x, y) : b.part('LABEL', undefined, x, y, 0, undefined, { props: { name: net } }));
+    // Pins: 1 (−50,−30), 2 (−50,−10), 3 (−50,10), 4 (−50,30), 5 (50,30), 6 (50,10), 7 (50,−10), 8 (50,−30).
+    lbl(50, -30, w.vp); lbl(-50, 10, w.gnd); lbl(50, 30, w.out); lbl(-50, -10, 'CP'); lbl(-50, 30, 'CM');
+    if (w.fb) lbl(-50, -30, w.fb);
+    if (w.c1) { b.C('C1', 200, 0, 0, w.c1); lbl(170, 0, 'CP'); lbl(230, 0, 'CM'); }
+    if (w.cosc) { b.C('C2', 200, 100, 0, w.cosc); lbl(170, 100, 'OSC'); lbl(230, 100, '0'); lbl(50, -10, 'OSC'); }
+    b.part('SUPPLY', 'V1', 300, 0, 0, 9, { props: { name: '9V' } }).wire([300, 0], [300, 0]);
+    b.R('RL', 400, 0, 0, load); lbl(370, 0, 'VO'); lbl(430, 0, '0');
+    b.IN(-200, 100).R('R1', -170, 100, 0, 1e3).wire([-140, 100], [-100, 100]).OUT(-100, 100).R('R2', -100, 130, 90, 1e3).GND(-100, 160);
+    return b.build();
+  };
+  const v = (doc: ReturnType<typeof chip>, pin: string) => {
+    const ex = extract(doc), op = dcOp(ex.netlist);
+    expect(op.ok).toBe(true);
+    return op.v(ex.pinNet.get(`U1:${pin}`)!);
+  };
+  // Output resistance with a 10 µF pump capacitor: the switches' 9.6 Ω plus 1 / (25 kHz × 10 µF) = 4 Ω.
+  const R10 = 13.6;
+  it('inverts its V+ about its GND pin, behind its switches and its pump capacitor', () => {
+    expect(v(chip({ vp: '9V', gnd: '0', out: 'VO', c1: 10e-6 }, 1e6), '5')).toBeCloseTo(-9, 1);
+    expect(v(chip({ vp: '9V', gnd: '0', out: 'VO', c1: 10e-6 }), '5')).toBeCloseTo(-9 * 1e3 / (1e3 + R10), 1);
+  });
+  it('sags more with a smaller pump capacitor, or a slower oscillator, and does nothing without one', () => {
+    const at = (c1: number, cosc?: number) => v(chip({ vp: '9V', gnd: '0', out: 'VO', c1, cosc }), '5');
+    expect(at(1e-6)).toBeCloseTo(-9 * 1e3 / (1e3 + 9.6 + 40), 1);
+    // 150 pF more on OSC halves the frequency: 1 / (12.5 kHz × 10 µF) = 8 Ω.
+    expect(at(10e-6, 150e-12)).toBeCloseTo(-9 * 1e3 / (1e3 + 9.6 + 8), 1);
+    expect(Math.abs(v(chip({ vp: '9V', gnd: '0', out: 'VO' }), '5'))).toBeLessThan(0.1);
+  });
+  it('doubles with its GND pin on the input and its output pin grounded, the output on V+', () => {
+    // The chip's own supply current (2.5 mA at 9 V: 3.6 kΩ) loads the doubled output too.
+    const load = 1 / (1 / 1e3 + 2.5e-3 / 9);
+    expect(v(chip({ vp: 'VO', gnd: '9V', out: '0', c1: 10e-6 }), '8')).toBeCloseTo(18 * load / (load + R10), 1);
+  });
+  it('shuts down with FB pulled to its GND pin', () => {
+    expect(Math.abs(v(chip({ vp: '9V', gnd: '0', out: 'VO', c1: 10e-6, fb: '0' }), '5'))).toBeLessThan(0.1);
+  });
+  it('switches between the box and the package, its wires kept on V+, GND and OUT', () => {
+    const doc = chip({ vp: '9V', gnd: '0', out: 'VO', c1: 10e-6 });
+    const u = doc.parts.find(p => p.ref === 'U1')!;
+    expect(partPins(u).map(q => q.label)).toEqual(['FB', 'CAP+', 'GND', 'CAP−', 'OUT', 'REF', 'OSC', 'V+']);
+    expect(pumpPinMap(true)).toEqual({ in: '8', gnd: '3', out: '5' });
+    expect(pumpPinMap(false)).toEqual({ 8: 'in', 3: 'gnd', 5: 'out' });
+  });
+  it('goes on the veroboard pin for pin, and is flagged for LTspice’s own LT1054', () => {
+    const doc = chip({ vp: '9V', gnd: '0', out: 'VO', c1: 10e-6 }), ex = extract(doc);
+    const s = boardSpec(doc), u = s.items.find(it => it.kind === 'PUMP')!;
+    expect(u.shape).toBe('dip8');
+    expect([1, 2, 3, 4, 5, 8].map(k => u.pins[k - 1].net)).toEqual(['1', '2', '3', '4', '5', '8'].map(k => ex.pinNet.get(`U1:${k}`)));
+    expect(s.items.some(it => it.id === 'pump:U1')).toBe(false);
+    expect(bomRows(doc).find(r => r.part === 'Charge pump')!.notes).toMatch(/pins as drawn/);
+    expect(exportAsc(doc)).toContain('U1 (LT1054 charge pump) isn\'t exported');
   });
 });
 

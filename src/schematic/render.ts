@@ -1,7 +1,7 @@
 // Render a schematic to an SVG string. Symbols are drawn in local coordinates under a transform;
 // text (refs, values, op-amp signs, jack names) is placed in world coordinates so it stays upright.
 import { dirToWorld, key, onSegment, svgTransform, toWorld, type Pt } from './geometry';
-import { PARTS, boxOf, labelLen, opAmpView, partPins, probeColor } from './library';
+import { PARTS, boxOf, labelLen, opAmpView, partPins, probeColor, pumpAllPins } from './library';
 import type { LabelSide, SchNote, SchPart, SchWire, Schematic } from './types';
 
 export interface RenderOptions {
@@ -183,7 +183,7 @@ export function renderSchematicBody(sch: Schematic, opt: RenderOptions = {}): { 
     const hit = opt.editor ? `<rect class="hit" x="${bx0 - 4}" y="${by0 - 4}" width="${bx1 - bx0 + 8}" height="${by1 - by0 + 8}"/>` : '';
     let g = `<g transform="${svgTransform(p)}">${hit}${spec.draw(p)}</g>`;
     // Upright text.
-    const view = p.kind === 'OA' ? opAmpView(p) : null;
+    const view = p.kind === 'OA' ? opAmpView(p) : p.kind === 'PUMP' && pumpAllPins(p) ? 'dip' : null;
     if (view === 'triangle') {
       for (const [sign, at] of [['−', [-23, -16]], ['+', [-23, 16]]] as [string, Pt][]) {
         const [x, y] = toWorld(p, at);
@@ -202,7 +202,7 @@ export function renderSchematicBody(sch: Schematic, opt: RenderOptions = {}): { 
         g += text(tx, ty + 3, pin.label ?? '', 'pinlbl', anchor);
       }
     }
-    if (p.kind === 'PUMP') {
+    if (p.kind === 'PUMP' && !view) {
       // Pin names inside the box, upright.
       for (const [s, at] of [['V+', [-15, 0]], ['OUT', [13, 0]], ['GND', [0, 10]]] as [string, Pt][]) {
         const [x, y] = toWorld(p, at);

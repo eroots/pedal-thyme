@@ -10,7 +10,7 @@ import { BJT_MODELS, bjtKey, bjtModel } from '../engine/semis';
 import { DOUBLER_GAIN } from '../engine/models';
 import { extract } from '../schematic/extract';
 import { toWorld, type Pt } from '../schematic/geometry';
-import { PARTS, opAmpView, partPins } from '../schematic/library';
+import { PARTS, opAmpView, partPins, pumpAllPins } from '../schematic/library';
 import type { PartKind, SchPart, Schematic } from '../schematic/types';
 import { MODEL_SUFFIX, ORIENTS, ltTransform, onSeg, type LPt } from './asc';
 
@@ -186,6 +186,12 @@ export function exportAsc(doc: Schematic, opt: AscExportOptions = {}): string {
     if (p.kind === 'XFMR') {
       for (const pin of partPins(p)) if ((ex.nets.get(netAt(p, pin.name))?.length ?? 0) > 1) { const t = tgt(p, pin.name); flag(t.at, t.net); }
       unexported.push(`${p.ref || p.id} (${p.props?.model ?? 'TY-141P'} transformer) isn't exported: add it in LTspice as coupled inductors. Its pins' nets are flagged.`);
+      continue;
+    }
+    if (p.kind === 'PUMP' && pumpAllPins(p)) {
+      // Drawn with all its pins: LTspice has the chip itself, so its nets are flagged to wire it to.
+      for (const pin of partPins(p)) if ((ex.nets.get(netAt(p, pin.name))?.length ?? 0) > 1) { const t = tgt(p, pin.name); flag(t.at, t.net); }
+      unexported.push(`${p.ref || p.id} (${p.props?.model ?? 'LT1054'} charge pump) isn't exported: place LTspice's own ${p.props?.model ?? 'LT1054'} (in its component library) and wire its pins to the flagged nets.`);
       continue;
     }
     if (p.kind === 'PUMP') {

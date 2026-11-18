@@ -121,6 +121,7 @@ function describe(p: SchPart): { part: string; value: string; notes: string } {
     }
     case 'PUMP': {
       const m = p.props?.model ?? 'LT1054';
+      if (p.props?.pins === 'all') return { part: 'Charge pump', value: m, notes: `${PUMP_MODELS[m]?.label ?? ''}; pins as drawn, its capacitors in the parts list` };
       return { part: 'Charge pump', value: m, notes: `${p.props?.doubler ? 'voltage doubler' : 'voltage inverter'}; ${PUMP_MODELS[m]?.label ?? ''}; add its pump and output capacitors (see its datasheet)` };
     }
     case 'XFMR': {

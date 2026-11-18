@@ -7,7 +7,7 @@ import { GND } from '../engine/netlist';
 import { opAmpModel } from '../engine/models';
 import { knobName } from '../builder/sim';
 import { extract, type Extraction } from '../schematic/extract';
-import { opAmpView } from '../schematic/library';
+import { opAmpView, pumpAllPins } from '../schematic/library';
 import type { SchPart, Schematic } from '../schematic/types';
 
 /**
@@ -179,6 +179,11 @@ export function boardSpec(doc: Schematic, ex: Extraction = extract(doc)): BoardS
       }
       case 'PUMP': {
         const model = p.props?.model ?? 'LT1054';
+        if (pumpAllPins(p)) {
+          // Drawn with all its pins: the chip, pin for pin; its capacitors are the schematic's own.
+          items.push({ id: p.id, ref, kind: 'PUMP', shape: 'dip8', value: model, pins: Array.from({ length: 8 }, (_, i) => ({ net: net(p, String(i + 1)), label: String(i + 1) })) });
+          break;
+        }
         if (p.props?.doubler) {
           // Its diodes and capacitors aren't in the schematic: a ready-made module, or its own little board.
           for (const [pin, r] of [['in', 'V+'], ['gnd', 'GND'], ['out', 'OUT']]) role(net(p, pin), `${ref} ${r}`);

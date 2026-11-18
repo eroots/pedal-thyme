@@ -83,10 +83,23 @@ export const opAmpModel = (key: string): OpAmpModel => OPAMP_MODELS[key] || OPAM
  * output current (twice it for a doubler) plus its quiescent current from V+. The switching itself
  * (25 kHz for the LT1054, far above the audio band) isn't simulated.
  */
-export interface PumpModel { label: string; /** Output resistance (Ω), inverter. */ rout: number; /** Quiescent supply current (A). */ iq: number; note?: string }
+export interface PumpModel {
+  label: string; /** Output resistance (Ω), inverter, with big capacitors. */ rout: number; /** Quiescent supply current (A). */ iq: number;
+  /** The 8-pin view: switching frequency (Hz), the oscillator's own timing capacitor (F; one from OSC to ground adds to it), its reference (V). */
+  fosc: number; ct: number; vref: number; note?: string;
+}
 export const PUMP_MODELS: Record<string, PumpModel> = {
-  LT1054: { label: 'LT1054 (25 kHz)', rout: 10, iq: 2.5e-3, note: 'LT1054 datasheet: 10 Ω output resistance (typical, inverter), 2.5 mA quiescent current.' },
+  LT1054: { label: 'LT1054 (25 kHz)', rout: 10, iq: 2.5e-3, fosc: 25e3, ct: 150e-12, vref: 2.5, note: 'LT1054 datasheet: 10 Ω output resistance (typical, inverter, 100 µF capacitors), 2.5 mA quiescent current.' },
 };
+/**
+ * The 8-pin view's output resistance: the switches' (the datasheet's figure, less what its 100 µF
+ * capacitors add) plus the pump capacitor's 1 / (f × C1), which grows as C1 shrinks or the oscillator
+ * is slowed. The oscillator runs at fosc × ct / (ct + C) with a capacitor C from OSC to ground.
+ */
+export function pumpRout(m: PumpModel, c1: number, cosc = 0): { rout: number; f: number } {
+  const f = m.fosc * m.ct / (m.ct + cosc), big = 1 / (m.fosc * 100e-6);
+  return { rout: m.rout - big + 1 / (f * Math.max(c1, 1e-12)), f };
+}
 export const pumpModel = (key: string): PumpModel => PUMP_MODELS[key] || PUMP_MODELS.LT1054;
 /** A doubler's output: 2 × V+ less two diode drops, here at a 9 V supply (16.8 V), as a fraction. */
 export const DOUBLER_GAIN = 2 - 1.2 / 9;

@@ -40,7 +40,7 @@ export interface PartProps {
   gang?: string;
   /** Op-amps: input bias current (A) instead of the model's typical value (for a particular or unknown chip). */
   ib?: number;
-  /** Op-amps: "all" draws the 8-pin package with every pin, supplies included (LM386: always). */
+  /** Op-amps and charge pumps: "all" draws the 8-pin package with every pin, supplies included (LM386: always). */
   pins?: 'all';
   /** Germanium transistors: this part's measured gain (hFE), instead of the type's typical one. */
   hfe?: number;

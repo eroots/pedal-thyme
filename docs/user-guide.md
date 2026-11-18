@@ -181,6 +181,19 @@ Click a part to edit it in the **Properties** panel on the right. Double-click f
   - On the veroboard an inverter is laid out as its 8-pin chip with its 10 µF pump capacitor;
     a doubler is wired off the board (e.g. a ready-made charge-pump module). LTspice export
     writes it as an ideal controlled source.
+  - **All pins** draws the 8-pin chip, to wire it and its capacitors yourself:
+    - It charges its pump capacitor (pins 2 + and 4) to V+ − GND (pins 8 and 3), then puts it
+      across GND − OUT (pins 3 and 5). As an inverter, OUT sits as far below GND as V+ is above
+      it. With GND on the input and OUT grounded, V+ becomes the doubled output (add a diode from
+      the input to V+ so it starts).
+    - It sags by about 9.6 Ω plus 1 / (25 kHz × the pump capacitor) times the current drawn
+      (4 Ω more with 10 µF). A capacitor from OSC (7) to ground slows it: 150 pF halves the
+      frequency and doubles that second part.
+    - FB (1) pulled to GND shuts it down. A divider on FB (regulation) isn't simulated: it runs
+      unregulated. REF (6) gives 2.5 V.
+    - The switching ripple isn't simulated. Add an output capacitor, as the datasheet does.
+    - On the veroboard it's laid out pin for pin. LTspice export flags its nets, so you can
+      place LTspice's own LT1054 on them.
 - **Transformer (TY-141P):** Triad's 10k CT : 10k CT, 1 : 1 audio transformer. Primary 1–3,
   secondary 4–6, centre taps 2 and 5 (leave them open if unused); 1 and 4 are in phase.
   - It's modelled with its winding resistances (820 Ω and 1070 Ω, from the datasheet) and about

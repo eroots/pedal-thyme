@@ -123,6 +123,12 @@ export function extract(sch: Schematic): Extraction {
   // Several supply symbols on one net (the same "9V" placed in several spots) are one source: two
   // ideal sources in parallel can't be solved. (Different voltages on one net are an error, below.)
   const supplied = new Set<Node>();
+  // Capacitance between two nets (either way round), for parts that size themselves by it (a charge pump's).
+  const caps = (a: Node, b: Node) => sch.parts.reduce((s, q) => {
+    if (q.kind !== 'C') return s;
+    const x = pinNet.get(`${q.id}:1`) ?? GND, y = pinNet.get(`${q.id}:2`) ?? GND;
+    return (x === a && y === b) || (x === b && y === a) ? s + (q.value ?? 0) : s;
+  }, 0);
   for (const p of sch.parts) {
     const spec = PARTS[p.kind];
     if (p.kind === 'SUPPLY') {
@@ -132,7 +138,7 @@ export function extract(sch: Schematic): Extraction {
     }
     // A closed switch between two points of one net does nothing (and, as an ideal short from a net to
     // itself, couldn't be solved): leave it out.
-    elements.push(...spec.elements(p, pin => pinNet.get(`${p.id}:${pin}`) ?? GND, pin => usedPin(p, pin))
+    elements.push(...spec.elements(p, pin => pinNet.get(`${p.id}:${pin}`) ?? GND, pin => usedPin(p, pin), caps)
       .filter(e => !(e.type === 'SW' && e.closed && e.a === e.b) && !(e.type === 'SPDT' && e.com === (e.pos === 'a' ? e.a : e.b))));
   }
 

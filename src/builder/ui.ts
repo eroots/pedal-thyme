@@ -8,7 +8,7 @@ import { DIODE_MODELS, OPAMP_MODELS, PUMP_MODELS, TRANSFORMER_MODELS, diodeModel
 import { BJT_MODELS, JFET_MODELS, MOS_MODELS } from '../engine/semis';
 import { extract, type ErcIssue, type Extraction } from '../schematic/extract';
 import { stuckOpAmps } from '../audio/rails';
-import { PARTS, opAmpPinMap, opAmpView } from '../schematic/library';
+import { PARTS, opAmpPinMap, opAmpView, pumpAllPins, pumpPinMap } from '../schematic/library';
 import { onSegment, samePt, type Pt } from '../schematic/geometry';
 import { renderSchematic, renderSchematicBody } from '../schematic/render';
 import type { PartKind, SchNote, SchPart, Schematic } from '../schematic/types';
@@ -506,11 +506,21 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
         h += `<p class="hint">Iceo (collector to emitter, base open), as a transistor tester shows it: commonly ${ua(m.leak.range[0])}–${ua(m.leak.range[1])} µA for this type. Leakage adds to the bias current, so it moves the operating point (in a Fuzz Face, Q2's collector voltage) and grows with temperature.</p>`;
       }
     }
-    if (p.kind === 'PUMP') {
+    if (p.kind === 'PUMP' && pumpAllPins(p)) {
       h += modelSelect(PUMP_MODELS);
+      h += row('All pins', `<span class="chk"><input type="checkbox" data-field="pins" checked> <span class="hint">show the 8-pin package</span></span>`);
+      const m = pumpModel(p.props?.model ?? 'LT1054');
+      h += `<p class="hint">The chip, wired as you draw it. It charges its pump capacitor (2 + and 4) to V+ − GND (8 and 3), then puts it across GND − OUT (3 and 5). `
+        + `As an inverter, OUT sits as far below GND as V+ is above it. With GND on the input and OUT grounded, V+ is the doubled output (add a diode from the input to V+ so it starts).</p>`
+        + `<p class="hint">It sags by about ${+(m.rout - 0.4).toFixed(1)} Ω, plus 1 / (${m.fosc / 1e3} kHz × the pump capacitor), times the current drawn: 4 Ω more with 10 µF. A capacitor from OSC (7) to ground slows it (150 pF halves it). `
+        + `FB (1) to GND shuts it down; a divider on FB (regulation) isn't simulated, so it runs unregulated. REF (6) gives ${m.vref} V. The switching ripple isn't simulated: add an output capacitor, as the datasheet does.</p>`;
+    }
+    if (p.kind === 'PUMP' && !pumpAllPins(p)) {
+      h += modelSelect(PUMP_MODELS);
+      h += row('All pins', `<span class="chk"><input type="checkbox" data-field="pins"> <span class="hint">show the 8-pin package</span></span>`);
       h += row('Mode', `<select data-field="doubler"><option value="0" ${p.props?.doubler ? '' : 'selected'}>Inverter (−V+)</option><option value="1" ${p.props?.doubler ? 'selected' : ''}>Doubler (about 2 × V+)</option></select>`);
       const m = pumpModel(p.props?.model ?? 'LT1054');
-      h += `<p class="hint">Makes a supply from V+: ${p.props?.doubler ? 'about twice it, less two diode drops (16.8 V from 9 V), for more headroom' : 'the same voltage below ground (−9 V from 9 V), for op-amps on ±9 V'}. Draw the op-amps with All pins to put them on it. It sags by its output resistance (${m.rout * (p.props?.doubler ? 2 : 1)} Ω) times the current drawn. The switching (and the pump capacitors it needs) isn't simulated.${m.note ? ` ${esc(m.note)}` : ''}</p>`;
+      h += `<p class="hint">Makes a supply from V+: ${p.props?.doubler ? 'about twice it, less two diode drops (16.8 V from 9 V), for more headroom' : 'the same voltage below ground (−9 V from 9 V), for op-amps on ±9 V'}. Draw the op-amps with All pins to put them on it. It sags by its output resistance (${m.rout * (p.props?.doubler ? 2 : 1)} Ω) times the current drawn. The switching (and the pump capacitors it needs) isn't simulated: tick All pins to wire the chip and its capacitors yourself.${m.note ? ` ${esc(m.note)}` : ''}</p>`;
     }
     if (p.kind === 'XFMR') {
       h += modelSelect(TRANSFORMER_MODELS);
@@ -647,6 +657,15 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
     const f = el.dataset.field!;
     let patch: Partial<SchPart> | null = null;
     if (f === 'gang') { editor.commit(setGang(editor.doc, p.id, el.value || null)); return; }
+    if (p.kind === 'PUMP' && f === 'pins') {
+      // A charge pump changing between its box and its package keeps its wires on V+, GND and OUT; the
+      // package is the chip itself, so its Mode (wired by its pins) goes.
+      const toAll = el.checked, props = toAll ? { pins: 'all' as const, doubler: undefined } : { pins: undefined };
+      const next = switchPartView(editor.doc, p.id, { props, ...(toAll && p.mirror ? { mirror: undefined } : {}) }, pumpPinMap(toAll));
+      if (next) editor.commit(next);
+      else { alert(`${p.ref || 'The charge pump'} can't change to that view here without changing its wiring. Make some room around it (or rewire it by hand) and try again.`); renderProps(); }
+      return;
+    }
     if (p.kind === 'OA' && (f === 'model' || f === 'pins')) {
       // An op-amp changing between its triangle and its 8-pin package keeps its wires on the same pins.
       const props = f === 'model' ? { model: el.value } : { pins: el.checked ? 'all' as const : undefined };

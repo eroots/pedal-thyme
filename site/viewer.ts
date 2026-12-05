@@ -72,7 +72,7 @@ function pedalOf(info: LibraryPedal): Pedal | null {
     return null;
   }
 }
-const STATUS = { available: 'Available', loan: 'Out on loan', pedalboard: 'On my pedalboard', sold: 'Sold' } as const;
+const STATUS = { available: 'Available', loan: 'Out on loan', pedalboard: 'On my pedalboard', sold: 'Out of stock' } as const;
 const STATUS_ORDER = ['available', 'loan', 'pedalboard', 'sold'];
 /** It can be borrowed or bought as it is (now, or once it's back). */
 const forLoan = (info: LibraryPedal) => info.status === 'available' || info.status === 'loan';
@@ -181,6 +181,8 @@ const tags = (info: LibraryPedal) => (info.category ? `<span class="v-tag made">
   // A tag that only repeats the maker or the effect type says nothing new.
   info.tags.filter(t => ![info.category, info.type].some(x => x.toLowerCase() === t.toLowerCase())).map(t => `<span class="v-tag word">${esc(t)}</span>`).join('');
 const statusBadge = (info: LibraryPedal) => `<span class="v-status ${info.status}">${STATUS[info.status]}</span>`;
+/** On a card's photo: a banner across it for a pedal that's out of stock, else its status in the corner. */
+const photoBadge = (info: LibraryPedal) => (info.status === 'sold' ? `<span class="v-banner">${STATUS.sold}</span>` : statusBadge(info));
 function priceLine(info: LibraryPedal): string {
   const weekly = weeklyOf(info);
   if (info.price === null || weekly === null) return '';
@@ -203,7 +205,7 @@ function renderLibrary(): void {
   libEl.innerHTML = entries.map(e => {
     const { info } = e, pic = info.photos[0]?.thumb, from = basedOn(info), ws = words(info);
     return `<article class="v-card ${info.status}" data-slug="${esc(info.slug)}">
-      <button class="v-photo" data-show aria-label="${esc(titleOf(info))}: details">${pic ? `<img src="${esc(pic.src)}" width="${pic.width}" height="${pic.height}" alt="" loading="lazy">` : '<span>No picture yet</span>'}${statusBadge(info)}</button>
+      <button class="v-photo" data-show aria-label="${esc(titleOf(info))}: details">${pic ? `<img src="${esc(pic.src)}" width="${pic.width}" height="${pic.height}" alt="" loading="lazy">` : '<span>No picture yet</span>'}${photoBadge(info)}</button>
       ${band(e)}
       <div class="v-card-body">
         ${info.type ? `<span class="v-kind">${esc(info.type)}</span>` : ''}
@@ -290,7 +292,7 @@ function renderDetails(): void {
     (info.summary ? `<p class="v-lead">${esc(info.summary)}</p>` : '') +
     (info.description ? paragraphs(info.description) : '') +
     (info.status === 'pedalboard' ? '<p class="v-note">This one lives on my own pedalboard. You can borrow it for a short while, but if you want one to keep I\u2019d rather build you one than give mine up.</p>'
-      : !priced && !forLoan(info) ? '<p class="v-note">This one is sold. If you\u2019d like one, get in touch and I can build another.</p>'
+      : !priced && !forLoan(info) ? '<p class="v-note">This one is out of stock. If you\u2019d like one, get in touch and I can build another.</p>'
       : !priced && info.status === 'loan' ? '<p class="v-note">This one is out on loan. Ask about it for when it\u2019s back, or I can build another.</p>' : '') +
     facts(info) +
     (info.substitutions.length ? `<h3>Where it differs from the original</h3><ul>${info.substitutions.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="v-spec">✓ Built 100% to spec</p>') +

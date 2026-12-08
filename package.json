@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "site:dev": "vite --config vite.site.config.ts",
     "site:build": "tsc --noEmit && vite build --config vite.site.config.ts",
+    "site:deploy": "npm run site:build && wrangler pages deploy dist-site --project-name rooted-audio-library --branch main --commit-dirty=true",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
@@ -22,7 +23,8 @@
     "typescript": "^7.0.2",
     "vite": "^8.3.2",
     "vite-plugin-singlefile": "^2.3.3",
-    "vitest": "^5.0.3"
+    "vitest": "^5.0.3",
+    "wrangler": "^4.171.1"
   },
   "dependencies": {
     "pdfjs-dist": "^6.3.289"

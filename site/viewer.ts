@@ -198,8 +198,9 @@ function band(e: Entry): string {
   if (e.curve) return `<div class="v-eq">${spark(e.curve)}</div>`;
   return `<div class="v-eq"><p class="v-says">${esc(hasCurve(e.info.type) ? 'Curve to come' : KIND[e.info.type] ?? '')}</p></div>`;
 }
-$<HTMLElement>('#sCount').textContent = entries.length
-  ? 'The EQs below show how a pedal shapes your tone with the knobs at noon. Hit ‘Compare’ to see the full range of tones.'
+// One sentence per line, so a line never breaks mid-way into the second sentence.
+$<HTMLElement>('#sCount').innerHTML = entries.length
+  ? '<span class="s-line">The EQs below show how a pedal shapes your tone with the knobs at noon.</span> <span class="s-line">Hit ‘Compare’ to see the full range of tones.</span>'
   : 'No pedals yet.';
 function renderLibrary(): void {
   libEl.innerHTML = entries.map(e => {

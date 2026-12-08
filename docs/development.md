@@ -192,6 +192,10 @@ files or storage, and never draws a schematic (the schematics are in the page's 
 be extracted). Nothing a visitor types is sent anywhere: the form opens their own e-mail app.
 
 - `npm run site:dev` serves it on port 5174; `npm run site:build` writes ordinary static files to `dist-site/`.
+- `npm run site:deploy` builds it and uploads `dist-site/` to Cloudflare Pages (project
+  `rooted-audio-library`, as its live version) with wrangler. The first run opens a browser to sign in
+  to Cloudflare, and offers to create the project if there is none. Build here, not on the host: the
+  library folder isn't in the repo, so a build on the host would show the samples.
 - Its content is a library folder outside the repo, named by `PEDAL_LIBRARY` in `.env.local` (not
   committed); without it the samples in `site/sample-library/` are used. The folder has one folder per
   physical pedal under `pedals/`: `pedal.json`, a `.pfl.json` saved from the Builder, and `photos/`

@@ -192,10 +192,11 @@ files or storage, and never draws a schematic (the schematics are in the page's 
 be extracted). Nothing a visitor types is sent anywhere: the form opens their own e-mail app.
 
 - `npm run site:dev` serves it on port 5174; `npm run site:build` writes ordinary static files to `dist-site/`.
-- `npm run site:deploy` builds it and uploads `dist-site/` to Cloudflare Pages (project
-  `rooted-audio-library`, as its live version) with wrangler. The first run opens a browser to sign in
-  to Cloudflare, and offers to create the project if there is none. Build here, not on the host: the
-  library folder isn't in the repo, so a build on the host would show the samples.
+- `npm run site:deploy` builds it and uploads `dist-site/` to Cloudflare with `wrangler deploy`: the
+  Worker `rooted-audio-library` (`wrangler.jsonc`), which only serves those files. Its custom domain
+  is set in the Cloudflare dashboard and a deploy leaves it alone. The first run opens a browser to
+  sign in to Cloudflare. Build here, not on the host: the library folder isn't in the repo, so a build
+  on the host would show the samples.
 - Its content is a library folder outside the repo, named by `PEDAL_LIBRARY` in `.env.local` (not
   committed); without it the samples in `site/sample-library/` are used. The folder has one folder per
   physical pedal under `pedals/`: `pedal.json`, a `.pfl.json` saved from the Builder, and `photos/`
@@ -223,7 +224,8 @@ be extracted). Nothing a visitor types is sent anywhere: the form opens their ow
   does instead (`KIND`), whether or not it has a schematic.
 - Its look (warm paper, teal; evening colours in dark mode) overrides the app's palette in `viewer.css`.
   The two fonts, Barlow for headings and Literata for text (both SIL OFL), come from `@fontsource` and are built into
-  the site's own files, so the page still connects nowhere.
+  the site's own files. The page's security policy (`vite.site.config.ts`) allows only its own files,
+  plus Cloudflare Web Analytics, which the host adds to count visits (no cookies).
 - `site/ideas.html` (dev server only, `/ideas.html`) holds layout mock-ups: D3, row cards with a bigger
   curve, is kept there as an alternative layout.
 - `site/viewer.ts` has its own small UI and reuses `board.ts`, `sim.ts`, `frontpanel.ts` and `plot.ts`;

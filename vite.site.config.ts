@@ -3,14 +3,15 @@
 import { defineConfig, type Plugin } from 'vite';
 import { library } from './site/library-plugin.mjs';
 
-/** The page loads only its own files and connects nowhere. */
+/** The page loads only its own files. The one exception is Cloudflare Web Analytics, which the host
+ *  adds to the page to count visits: its script, and where it sends the counts (cookie-free). */
 const CSP = [
   "default-src 'none'",
-  "script-src 'self'",
+  "script-src 'self' https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self' data:",
-  "connect-src 'none'",
+  "connect-src 'self' https://cloudflareinsights.com",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",

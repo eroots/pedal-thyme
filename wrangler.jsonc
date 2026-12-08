@@ -1,0 +1,12 @@
+// The library site on Cloudflare: a Worker that only serves the built files in dist-site/ (no code of
+// its own). `npm run site:deploy` builds the site here and uploads it with `wrangler deploy`. The
+// custom domain is set in the Cloudflare dashboard, not here, so deploying leaves it as it is.
+{
+  "name": "rooted-audio-library",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist-site" },
+  // Only the custom domain: the workers.dev addresses (and its per-version previews) carry the
+  // account's name, so they are off.
+  "workers_dev": false,
+  "preview_urls": false
+}

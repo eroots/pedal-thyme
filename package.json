@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "site:dev": "vite --config vite.site.config.ts",
     "site:build": "tsc --noEmit && vite build --config vite.site.config.ts",
-    "site:deploy": "npm run site:build && wrangler pages deploy dist-site --project-name rooted-audio-library --branch main --commit-dirty=true",
+    "site:deploy": "npm run site:build && wrangler deploy",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"

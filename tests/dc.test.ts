@@ -59,7 +59,8 @@ describe('DC operating point', () => {
   });
 
   it('diode and resistor satisfy KCL', () => {
-    for (const model of Object.keys(DIODE_MODELS)) {
+    // Zeners (which also carry a little breakdown leakage forward) are tested in zener-pump.test.ts.
+    for (const model of Object.keys(DIODE_MODELS).filter(k => !DIODE_MODELS[k].bv)) {
       const op = dcOp(nl([V('V1', 'a', 9), R('R1', 'a', 'k', 1e3), D('D1', 'k', GND, model)]));
       expect(op.ok).toBe(true);
       const m = DIODE_MODELS[model], vd = op.v('k');

@@ -4,7 +4,7 @@ import { stepSeries } from '../core/eseries';
 import { TAPERS, type TaperKey } from '../core/pots';
 import { fmtEng, parseEng } from '../core/units';
 import { dcOp, type DeviceOp, type OpPoint } from '../engine/dc';
-import { DIODE_MODELS, OPAMP_MODELS, PUMP_MODELS, TRANSFORMER_MODELS, diodeModel, diodeVf, opAmpModel, pumpModel, transformerModel } from '../engine/models';
+import { DIODE_MODELS, OPAMP_MODELS, PUMP_MODELS, TRANSFORMER_MODELS, diodeModel, diodeVf, opAmpModel, pumpModel, transformerModel, zenerVz } from '../engine/models';
 import { BJT_MODELS, JFET_MODELS, MOS_MODELS } from '../engine/semis';
 import { extract, type ErcIssue, type Extraction } from '../schematic/extract';
 import { stuckOpAmps } from '../audio/rails';
@@ -491,6 +491,10 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
       h += modelSelect(DIODE_MODELS);
       const m = diodeModel(p.props?.model ?? '1N4148');
       h += row('Forward V', `<span class="vf">${diodeVf(m, 1e-4).toFixed(2)} V at 0.1 mA · ${diodeVf(m, 1e-3).toFixed(2)} V at 1 mA · ${diodeVf(m, 1e-2).toFixed(2)} V at 10 mA</span>`);
+      if (m.bv) {
+        h += row('Zener V', `<span class="vf">${zenerVz(m, 1e-4).toFixed(2)} V at 0.1 mA · ${zenerVz(m, 1e-3).toFixed(2)} V at 1 mA · ${zenerVz(m, 2e-2).toFixed(2)} V at 20 mA</span>`);
+        h += `<p class="hint">Rated ${m.bv} V at 20 mA. In reverse it conducts more and more as the voltage rises toward that, so as a clipper (at 0.1–1 mA) it clips well below its rating, and softly.</p>`;
+      }
     }
     if (p.kind === 'NPN' || p.kind === 'PNP') {
       h += modelSelect(BJT_MODELS, m => m.pol === p.kind.toLowerCase());
@@ -512,8 +516,13 @@ export function initBuilder(nav: { showBoard(): void; showBuilder(): void }): Bu
       const m = pumpModel(p.props?.model ?? 'LT1054');
       h += `<p class="hint">The chip, wired as you draw it. It charges its pump capacitor (2 + and 4) to V+ − GND (8 and 3), then puts it across GND − OUT (3 and 5). `
         + `As an inverter, OUT sits as far below GND as V+ is above it. With GND on the input and OUT grounded, V+ is the doubled output (add a diode from the input to V+ so it starts).</p>`
-        + `<p class="hint">It sags by about ${+(m.rout - 0.4).toFixed(1)} Ω, plus 1 / (${m.fosc / 1e3} kHz × the pump capacitor), times the current drawn: 4 Ω more with 10 µF. A capacitor from OSC (7) to ground slows it (150 pF halves it). `
-        + `FB (1) to GND shuts it down; a divider on FB (regulation) isn't simulated, so it runs unregulated. REF (6) gives ${m.vref} V. The switching ripple isn't simulated: add an output capacitor, as the datasheet does.</p>`;
+        + (m.family === 'lt1054'
+          ? `<p class="hint">It sags by about ${+(m.rout - 0.4).toFixed(1)} Ω, plus 1 / (${m.fosc / 1e3} kHz × the pump capacitor), times the current drawn: 4 Ω more with 10 µF. A capacitor from OSC (7) to ground slows it (150 pF halves it). `
+            + `FB (1) to GND shuts it down; a divider on FB (regulation) isn't simulated, so it runs unregulated. REF (6) gives ${m.vref} V. The switching ripple isn't simulated: add an output capacitor, as the datasheet does.</p>`
+          : `<p class="hint">It switches at ${m.fosc / 1e3} kHz, or ${+(m.fosc * (m.boost ?? 1) / 1e3).toFixed(1)} kHz with BOOST (1) on V+, and sags by about ${m.rsw} Ω plus 2 / (that frequency × the pump capacitor) times the current drawn: `
+            + `${Math.round(m.rsw! + 2 / (m.fosc * 10e-6))} Ω with 10 µF, ${Math.round(m.rsw! + 2 / (m.fosc * (m.boost ?? 1) * 10e-6))} Ω boosted. A capacitor on OSC (7) slows it (${Math.round(m.ct * 1e12)} pF halves it). `
+            + `LV (6) can be left open above ${m.vmax > 9 ? '3.5' : '3'} V${m.vmax > 9 ? ' (and must be: it latches up if grounded there)' : ''}. It's rated for ${m.vmax} V at most between V+ and GND: the simulation doesn't stop you going over. `
+            + `A diode pump hung off CAP+ (2), the datasheet's other doubler, isn't simulated: draw that rail with a second charge pump in Doubler mode. The switching ripple isn't simulated either: add an output capacitor, as the datasheet does.</p>`);
     }
     if (p.kind === 'PUMP' && !pumpAllPins(p)) {
       h += modelSelect(PUMP_MODELS);

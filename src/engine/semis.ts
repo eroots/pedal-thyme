@@ -45,6 +45,12 @@ export const BJT_MODELS: Record<string, BjtModel> = {
     spice: 'NPN(Is=5.911f Xti=3 Eg=1.11 Vaf=62.37 Bf=1.434K Ne=1.421 Ise=5.911f Ikf=14.92m Xtb=1.5 Br=1.262 Nc=2 Isc=0 Ikr=0 Rc=1.61 Cjc=4.017p Mjc=.3174 Vjc=.75 Fc=.5 Cje=4.973p Mje=.4146 Vje=.75 Tr=4.673n Tf=821.7p Itf=.35 Vtf=4 Xtf=7 Rb=10)' },
   '2N3906': { label: '2N3906 (Si PNP)', pol: 'pnp', is: 1.41e-15, bf: 180.7, br: 4.977, vaf: 18.7, cje: 8.063e-12, cjc: 9.728e-12,
     spice: 'PNP(Is=1.41f Xti=3 Eg=1.11 Vaf=18.7 Bf=180.7 Ne=1.5 Ise=0 Ikf=80m Xtb=1.5 Br=4.977 Nc=2 Isc=0 Ikr=0 Rc=2.5 Cjc=9.728p Mjc=.5776 Vjc=.75 Fc=.5 Cje=8.063p Mje=.3677 Vje=.75 Tr=33.42n Tf=179.3p Itf=.4 Vtf=4 Xtf=6 Rb=10)' },
+  // 2N4401 / 2N4403: general-purpose 600 mA pair, often pass transistors in pedal supplies. Simplified
+  // cards with the typical gain over 1–150 mA (datasheet hFE: 100–300 at 150 mA, at least 80 / 100 at 10 mA).
+  '2N4401': { label: '2N4401 (Si NPN, 600 mA)', pol: 'npn', is: 2.6e-14, bf: 150, br: 1, vaf: 90, cje: 2.4e-11, cjc: 1.1e-11,
+    spice: 'NPN(Is=26f Bf=150 Br=1 Vaf=90 Cje=24p Cjc=11p Tf=470p)', approx: true },
+  '2N4403': { label: '2N4403 (Si PNP, 600 mA)', pol: 'pnp', is: 2e-15, bf: 150, br: 3.6, vaf: 115, cje: 2e-11, cjc: 1.5e-11,
+    spice: 'PNP(Is=2f Bf=150 Br=3.6 Vaf=115 Cje=20p Cjc=15p Tf=600p)', approx: true },
   BC109: { label: 'BC109 (Si NPN, high gain)', pol: 'npn', is: 1.8e-14, bf: 400, br: 35.5, vaf: 80, cje: 1.3e-11, cjc: 4e-12,
     spice: 'NPN(Is=1.8e-14 Bf=400 Br=35.5 Vaf=80 Cje=13p Cjc=4p)', approx: true },
   BC549C: { label: 'BC549C (Si NPN, high gain, low noise)', pol: 'npn', is: 2.39e-14, bf: 494, br: 7.6, vaf: 63, cje: 1.36e-11, cjc: 3.7e-12,
@@ -163,6 +169,38 @@ export const vcrit = (is: number, nvt: number): number => nvt * Math.log(nvt / (
 export function diodeIV(v: number, is: number, n: number): { i: number; g: number } {
   const nvt = n * VT, e = safeExp(v / nvt);
   return { i: is * (e - 1), g: (is / nvt) * (v / nvt < MAX_EXP ? e : Math.exp(MAX_EXP)) };
+}
+
+/** A diode's junction parameters; zeners add reverse breakdown (SPICE's BV, IBV, NBV). */
+export interface JunctionModel { is: number; n: number; bv?: number; ibv?: number; nbv?: number }
+/** A zener's breakdown "junction": n·VT, the current at bv, and where SPICE-style step limiting kicks in. Null for a plain diode. */
+function breakdown(m: JunctionModel): { bv: number; ibv: number; nvt: number; vcrit: number } | null {
+  if (!m.bv || !m.ibv || !m.nbv) return null;
+  const nvt = m.nbv * VT;
+  // vcrit(is, nvt) with is = ibv·exp(−bv/nvt), written so a sharp, high-voltage zener's tiny is can't underflow.
+  return { bv: m.bv, ibv: m.ibv, nvt, vcrit: m.bv + nvt * Math.log(nvt / (Math.SQRT2 * m.ibv)) };
+}
+
+/**
+ * Diode current and conductance at v, breakdown included: a zener is modelled as the diode plus a
+ * second, reversed junction that carries ibv at v = −bv and grows e-fold every nbv·VT beyond it (as
+ * SPICE's breakdown current, −IBV·exp(−(v + BV)/(NBV·VT))), offset so that no current flows at 0 V.
+ * Its exponent is taken from bv, so a 12 V zener's (≈ e^−230 at 0 V) stays in range.
+ */
+export function diodeIVm(v: number, m: JunctionModel): { i: number; g: number } {
+  const f = diodeIV(v, m.is, m.n), b = breakdown(m);
+  if (!b) return f;
+  const x = (-v - b.bv) / b.nvt, e = safeExp(x), i0 = b.ibv * Math.exp(-b.bv / b.nvt);
+  const ir = b.ibv * e - i0, gr = (b.ibv / b.nvt) * (x < 80 ? e : Math.exp(80));
+  return { i: f.i - ir, g: f.g + gr };
+}
+
+/** Newton-step limiting for a diode's junction voltage: forward as SPICE does, and mirrored into breakdown for a zener. */
+export function diodeLimit(vnew: number, vold: number, m: JunctionModel): number {
+  const b = breakdown(m);
+  if (b && vnew < 0) return -pnjlim(-vnew, -vold, b.nvt, b.vcrit);
+  const nvt = m.n * VT;
+  return pnjlim(vnew, vold, nvt, vcrit(m.is, nvt));
 }
 
 /**

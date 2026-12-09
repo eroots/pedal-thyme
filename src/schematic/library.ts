@@ -2,7 +2,7 @@
 // the netlist elements each part becomes. Two-terminal parts have pins at (−30, 0) and (30, 0).
 import { potFraction, type TaperKey } from '../core/pots';
 import { clamp, fmtEng } from '../core/units';
-import { DOUBLER_GAIN, OPAMP_MODELS, DIODE_MODELS, opAmpModel, pumpModel, pumpRout, transformerModel } from '../engine/models';
+import { DOUBLER_GAIN, OPAMP_MODELS, DIODE_MODELS, opAmpModel, pumpModel, pumpRout, transformerModel, type PumpModel } from '../engine/models';
 import { BJT_MODELS, JFET_MODELS, MOS_MODELS, bjtKey, bjtModel } from '../engine/semis';
 import { GND, type Element, type Node } from '../engine/netlist';
 import type { Pt } from './geometry';
@@ -102,9 +102,14 @@ function opAmpPins(p: SchPart): PinSpec[] {
 /* ---------- Charge pumps: the box (V+, OUT, GND) or the 8-pin package ---------- */
 export const pumpAllPins = (p: SchPart): boolean => p.props?.pins === 'all';
 const PUMP_BOX: PinSpec[] = [{ name: 'in', at: [-40, 0], label: 'V+' }, { name: 'out', at: [40, 0], label: 'OUT' }, { name: 'gnd', at: [0, 30], label: 'GND' }];
-const PUMP_LABELS = ['FB', 'CAP+', 'GND', 'CAP−', 'OUT', 'REF', 'OSC', 'V+'];
-/** Feedback/shutdown, the reference and the oscillator pin may be left open. */
-const PUMP_DIP: PinSpec[] = DIP_AT.map((at, i) => ({ name: String(i + 1), at, label: PUMP_LABELS[i], ...([1, 6, 7].includes(i + 1) ? { optional: true } : {}) }));
+const PUMP_LABELS: Record<PumpModel['family'], string[]> = {
+  lt1054: ['FB', 'CAP+', 'GND', 'CAP−', 'OUT', 'REF', 'OSC', 'V+'],
+  '7660': ['BOOST', 'CAP+', 'GND', 'CAP−', 'OUT', 'LV', 'OSC', 'V+'],
+};
+/** Pins 1 and 6 (LT1054: feedback/shutdown and the reference; 7660 type: boost and LV) and the oscillator pin may be left open. */
+const PUMP_DIPS = Object.fromEntries(Object.entries(PUMP_LABELS).map(([fam, labels]) =>
+  [fam, DIP_AT.map((at, i): PinSpec => ({ name: String(i + 1), at, label: labels[i], ...([1, 6, 7].includes(i + 1) ? { optional: true } : {}) }))])) as Record<PumpModel['family'], PinSpec[]>;
+const pumpDip = (p: SchPart): PinSpec[] => PUMP_DIPS[pumpModel(p.props?.model ?? 'LT1054').family];
 /** A charge pump's pins between its box and its package: V+ is 8, ground 3, the output 5. */
 export function pumpPinMap(toAll: boolean): Record<string, string> {
   const m: Record<string, string> = { in: '8', gnd: '3', out: '5' };
@@ -180,15 +185,17 @@ function chargePump(name: string, n: (pin: string) => Node, model: string, doubl
 
 /**
  * Charge pump, all 8 pins: the chip's switching action, averaged. Its pump capacitor (C1, pins 2 to 4)
- * is charged to V+ − GND, then put across GND − OUT, so it holds OUT at GND − (V+ − GND) behind
- * 1 / (f × C1) plus its switches' resistance; the current that takes is drawn from V+ and put into GND
- * (twice it, with the output's). Relative to its own pins, so it works however they're wired: pin 3
- * on the input and 5 grounded makes a doubler at pin 8. Pulling FB to GND shuts it down. A divider on
- * FB (regulation) isn't modelled: it runs unregulated.
+ * is charged to V+ − GND, then put across GND − OUT, so it holds OUT at GND − (V+ − GND) behind its
+ * switches and the pump capacitor (see `pumpRout`); the current that takes is drawn from V+ and put
+ * into GND (twice it, with the output's). Relative to its own pins, so it works however they're wired:
+ * pin 3 on the input and 5 grounded makes a doubler at pin 8. LT1054: pulling FB to GND shuts it down,
+ * and a divider on FB (regulation) isn't modelled: it runs unregulated. 7660 type: BOOST on V+ speeds the
+ * oscillator up; LV only matters at low supplies. A diode pump driven from CAP+ (an external doubler)
+ * isn't simulated: CAP+ only averages to between V+ and GND here.
  */
 function chargePumpChip(name: string, n: (pin: string) => Node, model: string, used: (pin: string) => boolean, caps: (a: Node, b: Node) => number): Element[] {
   const m = pumpModel(model), P = (k: number) => n(String(k)), x = (s: string) => `${name}#${s}`;
-  const vp = P(8), gnd = P(3), out = P(5), off = P(1) === gnd;
+  const vp = P(8), gnd = P(3), out = P(5), lt = m.family === 'lt1054', off = lt && P(1) === gnd;
   const BLEED = 10e6;
   const els: Element[] = [
     // The pins the switches drive have a DC level even while open: CAP+ between V+ and GND, CAP− between GND and OUT.
@@ -197,11 +204,17 @@ function chargePumpChip(name: string, n: (pin: string) => Node, model: string, u
     { type: 'R', name: x('b5'), a: out, b: gnd, value: BLEED },
     { type: 'R', name: x('iq'), a: vp, b: gnd, value: 9 / (off ? 100e-6 : m.iq) },
   ];
-  if (used('1') && !off) els.push({ type: 'R', name: x('b1'), a: P(1), b: gnd, value: BLEED });
+  const boosted = !lt && P(1) === vp;
+  if (used('1') && !off && !boosted) els.push({ type: 'R', name: x('b1'), a: P(1), b: gnd, value: BLEED });
   if (used('7')) els.push({ type: 'R', name: x('b7'), a: P(7), b: gnd, value: BLEED });
-  if (used('6') && !off) els.push({ type: 'V', name: x('vref'), p: x('ref'), n: gnd, dc: m.vref }, { type: 'R', name: x('rref'), a: x('ref'), b: P(6), value: 100 });
+  if (used('6') && !off) {
+    if (lt) els.push({ type: 'V', name: x('vref'), p: x('ref'), n: gnd, dc: m.vref ?? 2.5 }, { type: 'R', name: x('rref'), a: x('ref'), b: P(6), value: 100 });
+    else els.push({ type: 'R', name: x('b6'), a: P(6), b: gnd, value: BLEED });
+  }
   if (off) return els;
-  const { rout } = pumpRout(m, caps(P(2), P(4)), caps(P(7), gnd) + (gnd === GND ? 0 : caps(P(7), GND)));
+  // Capacitance on OSC: to ground (and to the chip's GND pin, if that's elsewhere), or to V+ (the ICL7660S datasheet's way).
+  const cosc = caps(P(7), gnd) + (gnd === GND ? 0 : caps(P(7), GND)) + (lt ? 0 : caps(P(7), vp));
+  const { rout } = pumpRout(m, caps(P(2), P(4)), cosc, boosted);
   const src = x('src');
   return [...els,
     { type: 'E', name: x('e'), p: src, n: gnd, cp: gnd, cn: vp, gain: 1, floating: true },
@@ -337,7 +350,9 @@ export const PARTS: Record<PartKind, PartSpec> = {
   D: {
     label: 'Diode', box: [-30, -8, 30, 8],
     pins: [{ name: 'a', at: [-30, 0] }, { name: 'k', at: [30, 0] }],
-    draw: () => line(-30, 0, -8, 0) + polygon([[-8, -8], [-8, 8], [8, 0]], 'diode') + line(8, -8, 8, 8) + line(8, 0, 30, 0),
+    // A zener's cathode bar has bent ends.
+    draw: p => line(-30, 0, -8, 0) + polygon([[-8, -8], [-8, 8], [8, 0]], 'diode') + line(8, -8, 8, 8) + line(8, 0, 30, 0)
+      + (DIODE_MODELS[p.props?.model ?? '']?.bv ? line(8, -8, 4, -11) + line(8, 8, 12, 11) : ''),
     valueText: p => DIODE_MODELS[p.props?.model ?? '']?.label.split(' ')[0] ?? (p.props?.model ?? ''),
     elements: (p, n) => [{ type: 'D', name: p.ref || p.id, a: n('a'), k: n('k'), model: p.props?.model ?? '1N4148' }],
   },
@@ -449,7 +464,7 @@ export const PARTS: Record<PartKind, PartSpec> = {
     // A box with V+ in, the output, and ground below (the renderer names the pins inside it), or the 8-pin package.
     label: 'Charge pump', box: [-40, -15, 40, 30], avoid: [0, 1], labelPad: 6,
     pins: PUMP_BOX,
-    pinsOf: p => (pumpAllPins(p) ? PUMP_DIP : PUMP_BOX),
+    pinsOf: p => (pumpAllPins(p) ? pumpDip(p) : PUMP_BOX),
     boxOf: p => (pumpAllPins(p) ? [-50, -40, 50, 40] : [-40, -15, 40, 30]),
     draw: p => (pumpAllPins(p)
       ? DIP_AT.map(([x, y]) => line(x, y, x < 0 ? -30 : 30, y)).join('') + polygon([[-30, -40], [30, -40], [30, 40], [-30, 40]])

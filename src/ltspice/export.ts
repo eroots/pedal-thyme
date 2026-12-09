@@ -7,7 +7,7 @@
 // voltage sources drawn to the left of the circuit. Models and op-amp macromodels go in a directive.
 import { modelLines, opAmpSubcktName, safe, spiceNum, type UsedModels } from '../engine/spice';
 import { BJT_MODELS, bjtKey, bjtModel } from '../engine/semis';
-import { DOUBLER_GAIN } from '../engine/models';
+import { DIODE_MODELS, DOUBLER_GAIN, pumpModel } from '../engine/models';
 import { extract } from '../schematic/extract';
 import { toWorld, type Pt } from '../schematic/geometry';
 import { PARTS, opAmpView, partPins, pumpAllPins } from '../schematic/library';
@@ -191,7 +191,8 @@ export function exportAsc(doc: Schematic, opt: AscExportOptions = {}): string {
     if (p.kind === 'PUMP' && pumpAllPins(p)) {
       // Drawn with all its pins: LTspice has the chip itself, so its nets are flagged to wire it to.
       for (const pin of partPins(p)) if ((ex.nets.get(netAt(p, pin.name))?.length ?? 0) > 1) { const t = tgt(p, pin.name); flag(t.at, t.net); }
-      unexported.push(`${p.ref || p.id} (${p.props?.model ?? 'LT1054'} charge pump) isn't exported: place LTspice's own ${p.props?.model ?? 'LT1054'} (in its component library) and wire its pins to the flagged nets.`);
+      const pm = pumpModel(p.props?.model ?? 'LT1054');
+      unexported.push(`${p.ref || p.id} (${p.props?.model ?? 'LT1054'} charge pump) isn't exported: place LTspice's own ${pm.ltspice ?? 'LTC1044 (pin-compatible: LTspice has no ' + (p.props?.model ?? '') + ')'} (in its component library) and wire its pins to the flagged nets.`);
       continue;
     }
     if (p.kind === 'PUMP') {
@@ -247,7 +248,8 @@ export function exportAsc(doc: Schematic, opt: AscExportOptions = {}): string {
         break;
       }
       default: {
-        const sym = p.kind === 'C' && p.props?.polar ? { ...SYMS.C!, name: 'polcap' } : SYMS[p.kind];
+        const sym = p.kind === 'C' && p.props?.polar ? { ...SYMS.C!, name: 'polcap' }
+          : p.kind === 'D' && DIODE_MODELS[p.props?.model ?? '']?.bv ? { ...SYMS.D!, name: 'zener' } : SYMS[p.kind];
         if (!sym) break;
         const targets = Object.fromEntries(Object.keys(sym.pins).map(pin => [pin, tgt(p, pin)]));
         const attrs: [string, string][] = [];

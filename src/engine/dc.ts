@@ -8,7 +8,7 @@ import { potFraction } from '../core/pots';
 import { clamp } from '../core/units';
 import { diodeModel, opAmpModel } from './models';
 import { GND, elementNodes, isNonlinear, type Element, type Netlist, type Node } from './netlist';
-import { VT, bjtIV, bjtModel, diodeIV, jfetIV, jfetModel, mosIV, mosModel, pnjlim, vcrit } from './semis';
+import { VT, bjtIV, bjtModel, diodeIV, diodeIVm, diodeLimit, jfetIV, jfetModel, mosIV, mosModel, pnjlim, vcrit } from './semis';
 
 const GMIN = 1e-12;
 const POT_END = 1e-4;
@@ -227,10 +227,10 @@ class DcSystem {
     const put = (r: number, c: number, v: number) => { if (r >= 0 && c >= 0) A[r * N + c] += v; };
     const rhs = (r: number, v: number) => { if (r >= 0) b[r] += v; };
     if (e.type === 'D') {
-      const m = diodeModel(e.model), nvt = m.n * VT;
-      const raw = V(e.a) - V(e.k), vd = pnjlim(raw, d.v1, nvt, vcrit(m.is, nvt));
+      const m = diodeModel(e.model);
+      const raw = V(e.a) - V(e.k), vd = diodeLimit(raw, d.v1, m);
       d.v1 = vd;
-      const { i, g } = diodeIV(vd, m.is, m.n);
+      const { i, g } = diodeIVm(vd, m);
       const a = this.ix(e.a), k = this.ix(e.k), ieq = i - g * vd;
       put(a, a, g); put(k, k, g); put(a, k, -g); put(k, a, -g);
       rhs(a, -ieq); rhs(k, ieq);
@@ -300,7 +300,7 @@ class DcSystem {
     const devices = new Map<Element, DeviceOp>();
     for (const { el: e } of this.nonlinear) {
       if (e.type === 'D') {
-        const m = diodeModel(e.model), vd = V(e.a) - V(e.k), { i, g } = diodeIV(vd, m.is, m.n);
+        const m = diodeModel(e.model), vd = V(e.a) - V(e.k), { i, g } = diodeIVm(vd, m);
         devices.set(e, { type: 'D', vd, id: i, gd: g });
       } else if (e.type === 'Q') {
         const m = bjtModel(e.model), s = m.pol === 'npn' ? 1 : -1;

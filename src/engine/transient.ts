@@ -17,7 +17,7 @@ import { dcOp } from './dc';
 import { diodeModel, opAmpModel } from './models';
 import { GND, type Element, type Netlist, type Node } from './netlist';
 import { downsample, upsample } from './resample';
-import { VT, bjtIV, bjtModel, diodeIV, jfetIV, jfetModel, mosIV, mosModel, pnjlim, vcrit } from './semis';
+import { VT, bjtIV, bjtModel, diodeIV, diodeIVm, diodeLimit, jfetIV, jfetModel, mosIV, mosModel, pnjlim, vcrit, type JunctionModel } from './semis';
 
 const GMIN = 1e-12;
 const POT_END = 1e-4;
@@ -52,7 +52,7 @@ type Method = 'be' | 'trap';
 /** `damped`: always integrated with backward Euler (stiff internal nodes, where the trapezoidal rule rings). */
 interface Reactive { a: number; b: number; kind: 'C' | 'L'; value: number; damped?: boolean }
 interface Compiled { method: Method; Wb0: Float64Array; Wu: Float64Array; WT: Float64Array; WN: Float64Array; G: Float64Array }
-interface Control { terms: [number, number][]; limit?: { nvt: number; vcrit: number } | { step: number } }
+interface Control { terms: [number, number][]; limit?: { nvt: number; vcrit: number } | { step: number } | { diode: JunctionModel } }
 interface Port { from: number; to: number }
 interface Device {
   /** Global control and port indices this device owns. */
@@ -147,11 +147,11 @@ export class TransientSim {
           break;
         }
         case 'D': {
-          const m = diodeModel(e.model), a = node(e.a), k = node(e.k), nvt = m.n * VT;
+          const m = diodeModel(e.model), a = node(e.a), k = node(e.k);
           reactive(a, k, 'C', m.cj);
-          const c = ctrl([[a, 1], [k, -1]], { nvt, vcrit: vcrit(m.is, nvt) });
+          const c = ctrl([[a, 1], [k, -1]], { diode: m });
           const p = port(a, k);
-          this.devices.push({ c: [c], p: [p], eval: (v, i, J) => { const r = diodeIV(v[c], m.is, m.n); i[p] = r.i; J(p, c, r.g); } });
+          this.devices.push({ c: [c], p: [p], eval: (v, i, J) => { const r = diodeIVm(v[c], m); i[p] = r.i; J(p, c, r.g); } });
           break;
         }
         case 'Q': {
@@ -388,7 +388,8 @@ export class TransientSim {
         for (let a = 0; a < nC; a++) {
           const old = v[a], lim = this.controls[a].limit;
           let nv = old + dv[a];
-          if (lim && 'nvt' in lim) nv = pnjlim(nv, old, lim.nvt, lim.vcrit);
+          if (lim && 'diode' in lim) nv = diodeLimit(nv, old, lim.diode);
+          else if (lim && 'nvt' in lim) nv = pnjlim(nv, old, lim.nvt, lim.vcrit);
           else if (lim && 'step' in lim) nv = old + clamp(nv - old, -lim.step, lim.step);
           if (nv !== old + dv[a]) limited = true;
           step[a] = nv - old;

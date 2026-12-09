@@ -86,6 +86,9 @@ not as a guarantee of how a particular build will sound.
   but hasn't been tested yet.
 - **Simplified part models** (see [Accuracy](#accuracy)):
   - Some diodes, such as the 1N34A, 1S1588 and BAT41, use approximate values, marked as such in the app;
+  - Zeners are fitted to their datasheet's knee figures; their capacitance is a rough guess;
+  - Charge pumps are averaged (the switching ripple isn't simulated), and a diode doubler driven from a
+    7660-type chip's CAP+ pin isn't simulated: draw that rail with a second charge pump in Doubler mode;
   - The LM386's bandwidth doesn't fall as its gain is turned up, as a real one's does.
 - **Ideal supply, no noise:** The supply is a perfect voltage source (no battery sag), and the
   noise and hum a real build picks up aren't simulated.

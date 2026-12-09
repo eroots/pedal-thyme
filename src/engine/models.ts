@@ -52,8 +52,12 @@ export const OPAMP_MODELS: Record<string, OpAmpModel> = {
     note: 'Approximate: a macromodel of the gain stage (gain 20 with pins 1 and 8 open, 200 with a capacitor between them; 300 kHz bandwidth; output at half the supply). It only comes in its 8-pin view.' },
 };
 
-/** `cj`: junction capacitance (F), used as a constant in AC and transient analysis. */
-export interface DiodeModel { label: string; spice: string; is: number; n: number; cj: number; approx?: boolean }
+/**
+ * `cj`: junction capacitance (F), used as a constant in AC and transient analysis. Zeners also break
+ * down in reverse: `ibv` (A) flows at `bv` (V), growing e-fold every `nbv` × VT volts beyond it, as
+ * SPICE's BV, IBV and NBV (see `diodeIVm`).
+ */
+export interface DiodeModel { label: string; spice: string; is: number; n: number; cj: number; approx?: boolean; bv?: number; ibv?: number; nbv?: number }
 
 /** SPICE .model parameters (for export) and the numbers the simulator uses. */
 export const DIODE_MODELS: Record<string, DiodeModel> = {
@@ -68,7 +72,24 @@ export const DIODE_MODELS: Record<string, DiodeModel> = {
   // 1N34A: germanium, ≈ 0.25 V at 1 mA (typical of measured parts; samples vary).
   '1N34A': { label: '1N34A (germanium)', is: 5.9e-7, n: 1.3, cj: 1e-12, spice: 'D(Is=590n Rs=7 N=1.3 Cjo=1p)', approx: true },
   LED_RED: { label: 'Red LED', is: 1e-19, n: 1.6, cj: 20e-12, spice: 'D(Is=1e-19 N=1.6 Rs=4 Cjo=20p)', approx: true },
+  // 1N5819 and 1N4007: the manufacturer models LTspice ships (onsemi, Diodes Inc.), less Rs.
+  '1N5819': { label: '1N5819 (Schottky, 1 A)', is: 31.7e-6, n: 1.373, cj: 110e-12, spice: 'D(Is=31.7u Rs=.051 N=1.373 Cjo=110p M=.35 Eg=.69 Xti=2)' },
+  '1N4007': { label: '1N4007 (rectifier, 1 A)', is: 90e-12, n: 1.4, cj: 30e-12, spice: 'D(Is=90p Rs=40m N=1.4 Cjo=30p TT=5u)' },
+  // Zeners (onsemi 1N52xxB datasheet): Vz at Izt = 20 mA, fitted to its knee figures (Zzk at 0.25 mA,
+  // leakage IR at VR). Low-voltage zeners have very soft knees: a 2.4 V part passes 0.1 mA at about
+  // 1.1 V and 1 mA at about 1.7 V, so as clippers they round off well below their rated voltage.
+  // Forward: the 1N750's (an onsemi DO-35 zener in LTspice's library). Capacitance is a rough guess.
+  '1N5221B': { label: '1N5221B (zener, 2.4 V)', is: 0.88e-15, n: 1, cj: 300e-12, bv: 2.4, ibv: 20e-3, nbv: 9.5, spice: 'D(Is=0.88f N=1 BV=2.4 IBV=20m NBV=9.5 Cjo=300p)', approx: true },
+  '1N5222B': { label: '1N5222B (zener, 2.5 V)', is: 0.88e-15, n: 1, cj: 300e-12, bv: 2.5, ibv: 20e-3, nbv: 9.5, spice: 'D(Is=0.88f N=1 BV=2.5 IBV=20m NBV=9.5 Cjo=300p)', approx: true },
+  '1N5231B': { label: '1N5231B (zener, 5.1 V)', is: 0.88e-15, n: 1, cj: 150e-12, bv: 5.1, ibv: 20e-3, nbv: 4, spice: 'D(Is=0.88f N=1 BV=5.1 IBV=20m NBV=4 Cjo=150p)', approx: true },
+  '1N5242B': { label: '1N5242B (zener, 12 V)', is: 0.88e-15, n: 1, cj: 60e-12, bv: 12, ibv: 20e-3, nbv: 2, spice: 'D(Is=0.88f N=1 BV=12 IBV=20m NBV=2 Cjo=60p)', approx: true },
 };
+
+/** A zener's breakdown "saturation current": the reverse junction carries ibv at bv. */
+export const zenerIs = (m: Pick<DiodeModel, 'bv' | 'ibv' | 'nbv'>): number => (m.bv && m.ibv && m.nbv ? m.ibv * Math.exp(-m.bv / (m.nbv * VT)) : 0);
+/** Reverse voltage across a zener at reverse current i (A), as the simulator models it. */
+export const zenerVz = (m: Pick<DiodeModel, 'bv' | 'ibv' | 'nbv'>, i: number): number =>
+  (m.bv ?? 0) + (m.nbv ?? 1) * VT * Math.log((i + zenerIs(m)) / (m.ibv ?? 1));
 
 export const diodeModel = (key: string): DiodeModel => DIODE_MODELS[key] || DIODE_MODELS['1N4148'];
 
@@ -81,24 +102,46 @@ export const opAmpModel = (key: string): OpAmpModel => OPAMP_MODELS[key] || OPAM
  * −V+ (a −9 V rail from a 9 V battery, for ±9 V op-amps) and a doubler about 2 × V+ less two diode
  * drops (18 V-ish from 9 V, for headroom). Each is a source behind its output resistance that draws its
  * output current (twice it for a doubler) plus its quiescent current from V+. The switching itself
- * (25 kHz for the LT1054, far above the audio band) isn't simulated.
+ * (5–35 kHz, far above the audio band) isn't simulated.
+ *
+ * Two families share the 8-pin layout (CAP+ 2, GND 3, CAP− 4, OUT 5, OSC 7, V+ 8): the LT1054 (pin 1
+ * FB/shutdown, 6 REF) and the 7660 type (ICL7660S, LTC1044: pin 1 BOOST, which speeds the oscillator up
+ * when tied to V+, and 6 LV, for low supplies).
  */
 export interface PumpModel {
-  label: string; /** Output resistance (Ω), inverter, with big capacitors. */ rout: number; /** Quiescent supply current (A). */ iq: number;
-  /** The 8-pin view: switching frequency (Hz), the oscillator's own timing capacitor (F; one from OSC to ground adds to it), its reference (V). */
-  fosc: number; ct: number; vref: number; note?: string;
+  label: string; family: 'lt1054' | '7660';
+  /** Output resistance (Ω), inverter, as the datasheet gives it (with its test circuit's capacitors). */ rout: number;
+  /** Quiescent supply current (A). */ iq: number;
+  /** Highest supply (V+ to GND) it's rated for (V). */ vmax: number;
+  /** The 8-pin view: oscillator frequency (Hz), the oscillator's own timing capacitance (F; a capacitor on OSC adds to it), the LT1054's reference (V). */
+  fosc: number; ct: number; vref?: number;
+  /** 7660 type: how much BOOST (pin 1) to V+ speeds the oscillator up. */ boost?: number;
+  /**
+   * 7660 type: the switches' resistance (Ω, all four in the path), for the 8-pin view's rsw + 1 / (f/2 × C1):
+   * the pump capacitor is charged and discharged once per two oscillator periods (ICL7660S datasheet).
+   */
+  rsw?: number;
+  /** LTspice's own model of the chip, if it has one, for the export note. */ ltspice?: string;
+  note?: string;
 }
 export const PUMP_MODELS: Record<string, PumpModel> = {
-  LT1054: { label: 'LT1054 (25 kHz)', rout: 10, iq: 2.5e-3, fosc: 25e3, ct: 150e-12, vref: 2.5, note: 'LT1054 datasheet: 10 Ω output resistance (typical, inverter, 100 µF capacitors), 2.5 mA quiescent current.' },
+  LT1054: { label: 'LT1054 (25 kHz)', family: 'lt1054', rout: 10, iq: 2.5e-3, vmax: 15, fosc: 25e3, ct: 150e-12, vref: 2.5, ltspice: 'LT1054', note: 'LT1054 datasheet: 10 Ω output resistance (typical, inverter, 100 µF capacitors), 2.5 mA quiescent current.' },
+  LTC1044: { label: 'LTC1044 (7660 type, 5 kHz, 9 V max)', family: '7660', rout: 100, iq: 60e-6, vmax: 9, fosc: 5e3, ct: 15e-12, boost: 7, rsw: 45, ltspice: 'LTC1044',
+    note: 'LTC1044 datasheet: 1.5–9 V supply (9.5 V absolute maximum); 100 Ω output resistance (typical, 20 mA, 5 kHz, 10 µF), 60 Ω at 10 kHz; 60 µA quiescent current; BOOST to V+ raises the frequency about 7 times.' },
+  ICL7660S: { label: 'ICL7660S (7660 type, 10 kHz, 12 V max)', family: '7660', rout: 60, iq: 80e-6, vmax: 12, fosc: 10e3, ct: 11e-12, boost: 3.5, rsw: 46,
+    note: 'ICL7660S datasheet: 1.5–12 V supply (13 V absolute maximum; LV must be left open above 3.5 V); 60 Ω output resistance (typical, 20 mA, 10 µF); 80 µA quiescent current; 10 kHz, 35 kHz with BOOST to V+.' },
 };
 /**
- * The 8-pin view's output resistance: the switches' (the datasheet's figure, less what its 100 µF
- * capacitors add) plus the pump capacitor's 1 / (f × C1), which grows as C1 shrinks or the oscillator
- * is slowed. The oscillator runs at fosc × ct / (ct + C) with a capacitor C from OSC to ground.
+ * The 8-pin view's output resistance and switching frequency. The oscillator runs at fosc × ct / (ct + C)
+ * with a capacitor C on OSC (and, for the 7660 type, `boost` times faster with BOOST on V+). LT1054: the
+ * switches' resistance (the datasheet's figure, less what its 100 µF capacitors add) plus the pump
+ * capacitor's 1 / (f × C1). 7660 type: rsw + 1 / (f/2 × C1). Either grows as C1 shrinks or the
+ * oscillator is slowed.
  */
-export function pumpRout(m: PumpModel, c1: number, cosc = 0): { rout: number; f: number } {
-  const f = m.fosc * m.ct / (m.ct + cosc), big = 1 / (m.fosc * 100e-6);
-  return { rout: m.rout - big + 1 / (f * Math.max(c1, 1e-12)), f };
+export function pumpRout(m: PumpModel, c1: number, cosc = 0, boosted = false): { rout: number; f: number } {
+  const f = m.fosc * (boosted && m.boost ? m.boost : 1) * m.ct / (m.ct + cosc), c = Math.max(c1, 1e-12);
+  if (m.rsw !== undefined) return { rout: m.rsw + 2 / (f * c), f };
+  return { rout: m.rout - 1 / (m.fosc * 100e-6) + 1 / (f * c), f };
 }
 export const pumpModel = (key: string): PumpModel => PUMP_MODELS[key] || PUMP_MODELS.LT1054;
 /** A doubler's output: 2 × V+ less two diode drops, here at a 9 V supply (16.8 V), as a fraction. */

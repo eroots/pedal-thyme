@@ -125,11 +125,18 @@ Click a part to edit it in the **Properties** panel on the right. Double-click f
   - **Linked with** makes switches of the same kind the poles of one switch: two SPDTs make a
     DPDT, two SPSTs a DPST, three a 3PDT and so on. They share one toggle and switch together.
     Draw each pole where it sits in the circuit.
-- **Diodes and LEDs:** 1N4148, 1N914, 1S1588, BAT41 (Schottky), 1N34A (germanium) and a red LED.
-  Properties shows each one's forward voltage at 0.1, 1 and 10 mA (clipping stages mostly run at
-  0.1–1 mA).
+- **Diodes and LEDs:** 1N4148, 1N914, 1S1588, BAT41 and 1N5819 (Schottky), 1N4007 (rectifier),
+  1N34A (germanium) and a red LED. Properties shows each one's forward voltage at 0.1, 1 and 10 mA
+  (clipping stages mostly run at 0.1–1 mA).
+  - **Zeners:** 1N5221B (2.4 V), 1N5222B (2.5 V), 1N5231B (5.1 V) and 1N5242B (12 V), drawn with a
+    zener bar. They break down in reverse at their rated voltage at 20 mA, fitted to the datasheet's
+    knee figures, and Properties shows that reverse voltage at 0.1 mA, 1 mA and 20 mA too.
+    Low-voltage zeners have very soft knees: a 2.4 V one passes 0.1 mA at about 1.1 V. So two back
+    to back in an op-amp's feedback clip well below "2.4 V plus a diode drop", and softly.
+    Their capacitance is a rough guess (marked ≈).
 - **Transistors:**
-  - NPN and PNP BJTs: silicon 2N3904, 2N5088, 2N5089, BC109, BC549C and 2N3906; germanium PNPs
+  - NPN and PNP BJTs: silicon 2N3904, 2N5088, 2N5089, BC109, BC549C, 2N3906, and the 2N4401 and
+    2N4403 (600 mA, often supply pass transistors; approximate); germanium PNPs
     AC128, OC71, NKT275, GT308B (ГТ308Б), MP16B (МП16Б), MP40A (МП40А) and 1T313V (1Т313В).
     The germanium models (marked ≈) start from the middle of each type's gain band and its typical
     leakage. Real ones vary a lot, so builders measure and pick them: set each one's measured
@@ -171,13 +178,16 @@ Click a part to edit it in the **Properties** panel on the right. Double-click f
       them; a resistor in series with the capacitor sets a gain in between.
     - LTspice export leaves it out (LTspice has no LM386 model) and adds a note saying so.
 - **Unity buffer:** An ideal buffer, handy for isolating stages.
-- **Charge pump (LT1054):** Makes a supply from the voltage on its V+ pin.
+- **Charge pump (LT1054, LTC1044, ICL7660S):** Makes a supply from the voltage on its V+ pin.
+  The LTC1044 and ICL7660S are the 7660 type (rated to 9 V and 12 V; check yours is in range, as
+  the simulation won't stop you).
   - **Inverter** gives the same voltage below ground (−9 V from 9 V), for op-amps on ±9 V: draw
     them with **All pins** and wire their V− pin to it.
   - **Doubler** gives about twice it, less two diode drops (16.8 V from 9 V), for headroom.
-  - It sags by its output resistance (10 Ω, or 20 Ω as a doubler) times the current drawn, and
-    draws that current (twice it as a doubler) plus 2.5 mA from V+. The switching itself
-    (25 kHz) isn't simulated.
+  - It sags by its output resistance (LT1054: 10 Ω; LTC1044: 100 Ω; ICL7660S: 60 Ω; twice that as
+    a doubler) times the current drawn, and draws that current (twice it as a doubler) plus its
+    own (LT1054: 2.5 mA; the 7660 types: under 0.1 mA) from V+. The switching itself isn't
+    simulated.
   - On the veroboard an inverter is laid out as its 8-pin chip with its 10 µF pump capacitor;
     a doubler is wired off the board (e.g. a ready-made charge-pump module). LTspice export
     writes it as an ideal controlled source.
@@ -191,9 +201,19 @@ Click a part to edit it in the **Properties** panel on the right. Double-click f
       frequency and doubles that second part.
     - FB (1) pulled to GND shuts it down. A divider on FB (regulation) isn't simulated: it runs
       unregulated. REF (6) gives 2.5 V.
+    - The 7660 types (LTC1044, ICL7660S) have BOOST (1) and LV (6) there instead. They switch at
+      5 kHz (LTC1044) or 10 kHz (ICL7660S), and BOOST tied to V+ speeds that up (about 7 and 3.5
+      times), which lowers the sag. They sag by their switches' resistance (about 45 Ω) plus
+      2 / (frequency × the pump capacitor): with 10 µF, about 85 Ω (LTC1044) or 66 Ω (ICL7660S),
+      less boosted. LV can be left open at normal pedal voltages (the ICL7660S must have it open
+      above 3.5 V).
+    - Their datasheets' other doubler, a pair of diodes and a capacitor driven from CAP+ (2), isn't
+      simulated: CAP+ only averages to between V+ and GND here. Draw that rail with a second charge
+      pump in Doubler mode instead.
     - The switching ripple isn't simulated. Add an output capacitor, as the datasheet does.
     - On the veroboard it's laid out pin for pin. LTspice export flags its nets, so you can
-      place LTspice's own LT1054 on them.
+      place LTspice's own LT1054 or LTC1044 on them (LTspice has no ICL7660S: the LTC1044 fits its
+      pins).
 - **Transformer (TY-141P):** Triad's 10k CT : 10k CT, 1 : 1 audio transformer. Primary 1–3,
   secondary 4–6, centre taps 2 and 5 (leave them open if unused); 1 and 4 are in phase.
   - It's modelled with its winding resistances (820 Ω and 1070 Ω, from the datasheet) and about

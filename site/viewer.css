@@ -40,6 +40,9 @@ body.site { font-family: var(--body); font-size: 16px; line-height: 1.55; }
 .site h1, .site h2 { font-family: var(--head); font-weight: 700; letter-spacing: -.01em; line-height: 1.15; margin: 0; }
 .site h3 { margin: 0; }
 .site main, .s-footer { max-width: 1100px; margin: 0 auto; padding: 0 16px; }
+/* How long a line of text may run: about three quarters of the page at its widest. A phone is narrower
+   than this, so there the text simply fills the screen. */
+.site { --measure: 84ch; }
 
 /* Top bar: the name, and links that scroll to each section */
 .s-bar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
@@ -71,9 +74,8 @@ body.site { font-family: var(--body); font-size: 16px; line-height: 1.55; }
 /* Sections */
 .s-section { padding: 30px 0; }
 .s-section > h2 { font-size: 26px; margin-bottom: 10px; }
-.s-intro { margin: 0 0 16px; max-width: 64ch; color: var(--muted); }
+.s-intro { margin: 0 0 16px; max-width: var(--measure); color: var(--muted); }
 .s-line { display: block; }
-#sCount { max-width: 80ch; }
 
 /* How it works */
 .s-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
@@ -84,12 +86,12 @@ body.site { font-family: var(--body); font-size: 16px; line-height: 1.55; }
 .s-steps b { color: var(--ink); }
 .s-notes { margin-top: 18px; }
 .s-notes h3 { font-size: 15px; }
-.s-notes ul { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 15px; max-width: 70ch; }
+.s-notes ul { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 15px; max-width: var(--measure); }
 .s-notes li + li { margin-top: 6px; }
 .s-notes b { color: var(--ink); }
 
 /* What each status means (the site without prices) */
-.s-key { margin: 0 0 16px; display: grid; gap: 10px; max-width: 760px; }
+.s-key { margin: 0 0 16px; display: grid; gap: 10px; max-width: var(--measure); }
 .s-key div { padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
 .s-key dt { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .s-key dd { margin: 0; color: var(--muted); font-size: 15px; }
@@ -140,7 +142,8 @@ body.site { font-family: var(--body); font-size: 16px; line-height: 1.55; }
 .s-way b { display: block; font: 700 20px var(--head); margin-bottom: 4px; }
 .s-about { display: grid; gap: 26px; }
 .s-about h2 { font-size: 24px; margin-bottom: 8px; }
-.s-about p { margin: 0 0 12px; max-width: 60ch; }
+.s-about p { margin: 0 0 12px; max-width: var(--measure); }
+.s-about > :only-child { grid-column: 1 / -1; }      /* on its own, it takes the whole row */
 
 /* Compare and stack: a panel at the bottom that stays on screen while the page scrolls, and opens and
    closes (closed, only its bar shows). On a phone it shows one pedal's controls at a time. */
@@ -212,10 +215,16 @@ body.site { padding-bottom: var(--dock-h, var(--dock-bar)); }
 /* Getting in touch */
 .s-form { display: grid; gap: 14px; max-width: 560px; }
 .s-form label { display: flex; flex-direction: column; gap: 4px; font-size: 14.5px; font-weight: 600; }
-.s-form input[type=text], .s-form select, .s-form textarea { min-height: 44px; font-size: 16px; font-weight: 400; width: 100%; }
+.s-form input[type=text], .s-form input[type=email], .s-form select, .s-form textarea { min-height: 44px; font-size: 16px; font-weight: 400; width: 100%; }
 .s-form-msg { margin: 0; color: var(--accent); font-weight: 600; }
 .s-form-msg:empty { display: none; }
 .s-form .hint { margin: 0; font-size: 13.5px; }
+/* The bots-only field: off the page for people, still in the form for a bot to fill in. */
+.s-form .s-trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+#sCheck:empty { display: none; }
+/* The app's styles cover text boxes only: the e-mail box looks the same. */
+.s-form input[type=email] { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; color: inherit; font-family: inherit; }
+.s-form input[type=email]:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 
 .s-footer { padding-top: 22px; padding-bottom: 28px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14.5px; }
 .s-footer p { margin: 0 0 4px; }

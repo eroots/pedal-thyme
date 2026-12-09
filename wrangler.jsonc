@@ -1,10 +1,16 @@
-// The library site on Cloudflare: a Worker that only serves the built files in dist-site/ (no code of
-// its own). `npm run site:deploy` builds the site here and uploads it with `wrangler deploy`. The
-// custom domain is set in the Cloudflare dashboard, not here, so deploying leaves it as it is.
+// The library site on Cloudflare: a Worker that serves the built files in dist-site/ and, for /api/
+// only, runs worker/index.ts (the contact form, sent on by e-mail). `npm run site:deploy` builds the
+// site here and uploads it with `wrangler deploy`. The custom domain is set in the Cloudflare
+// dashboard, not here, so deploying leaves it as it is.
 {
   "name": "rooted-audio-library",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./dist-site" },
+  "assets": { "directory": "./dist-site", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  // E-mail through Cloudflare Email Routing: only to addresses verified there.
+  "send_email": [{ "name": "MAILER" }],
+  // The sender; CONTACT_TO and TURNSTILE_SECRET are secrets (see worker/index.ts).
+  "vars": { "CONTACT_FROM": "library@rootedaudioeffects.com" },
   // Only the custom domain: the workers.dev addresses (and its per-version previews) carry the
   // account's name, so they are off.
   "workers_dev": false,

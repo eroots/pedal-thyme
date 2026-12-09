@@ -14,6 +14,7 @@ import '@fontsource-variable/literata/wght-italic.css';
 import '../src/styles.css';
 import './viewer.css';
 import libraryPedals, { site, type LibraryPedal } from 'virtual:pedals';
+import { parse, type Want } from '../worker/mail';
 import logo from '../src/ui/logo/logo.svg?raw';
 import { BYPASS, isSilent, pedalIssues, type BoardMode } from '../src/builder/board';
 import { parseProject } from '../src/builder/files';
@@ -486,8 +487,6 @@ $('#vShare').addEventListener('click', async () => {
 });
 
 /* ---------- Getting in touch ---------- */
-type Want = 'try' | 'mod' | 'other';
-const WANT: Record<Want, string> = { try: 'Try a pedal', mod: 'Mods or repairs', other: 'Anything else' };
 const form = $<HTMLFormElement>('#sForm'), wantEl = $<HTMLSelectElement>('#fWant'), formMsg = $<HTMLElement>('#sFormMsg');
 const noteEl = form.querySelector<HTMLTextAreaElement>('textarea[name="note"]')!;
 function renderForm(): void {
@@ -506,36 +505,79 @@ function ask(want: Want, about?: LibraryPedal): void {
   $<HTMLElement>('#contact').scrollIntoView();
   form.querySelector<HTMLInputElement>('input[name="name"]')!.focus({ preventScroll: true });
 }
-/** The request as plain text, or what is missing from it. */
-function request(): { subject: string; body: string } | { missing: string } {
-  const data = new FormData(form), get = (k: string) => String(data.get(k) ?? '').trim();
-  const want = wantEl.value as Want;
-  if (!get('name')) return { missing: 'Add your name.' };
-  if (!get('contact')) return { missing: 'Add an e-mail address or phone number so I can reply.' };
-  if (!get('note')) return { missing: 'Add your message.' };
-  const body = [`Name: ${get('name')}`, `Reach me at: ${get('contact')}`, `About: ${WANT[want]}`, '', get('note')].join('\n');
-  return { subject: `Pedal library: ${WANT[want].toLowerCase()} (${get('name')})`, body };
+/* The spam check: Cloudflare Turnstile, loaded once the visitor starts on the form (not for every
+   visit). Usually invisible; it shows a box to tick only when Cloudflare isn't sure. */
+interface Turnstile { render(el: HTMLElement, options: Record<string, unknown>): string; reset(id?: string): void }
+declare global { interface Window { turnstile?: Turnstile } }
+let checkLoad: Promise<void> | null = null, widget = '', token = '', needsTick = false;
+let tokenWait: { ok: (t: string) => void; fail: (e: Error) => void } | null = null;
+function startCheck(): Promise<void> {
+  return checkLoad ??= new Promise<void>((ok, fail) => {
+    const script = document.createElement('script');
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    script.async = true;
+    script.onload = () => {
+      widget = window.turnstile!.render($<HTMLElement>('#sCheck'), {
+        sitekey: site.turnstile, appearance: 'interaction-only', 'refresh-expired': 'auto',
+        callback: (t: string) => { token = t; needsTick = false; tokenWait?.ok(t); tokenWait = null; },
+        // Cloudflare wants a tick in its box: while a request waits on it, say so.
+        'before-interactive-callback': () => { needsTick = true; if (tokenWait) formMsg.textContent = TICK; },
+        'after-interactive-callback': () => { needsTick = false; },
+        'expired-callback': () => { token = ''; },
+        'error-callback': () => { token = ''; tokenWait?.fail(new Error('The spam check didn’t work in this browser.')); tokenWait = null; },
+      });
+      ok();
+    };
+    script.onerror = () => { checkLoad = null; script.remove(); fail(new Error('The spam check didn’t load.')); };
+    document.head.append(script);
+  });
 }
-form.addEventListener('submit', e => {
+const TICK = 'Tick the box above to show you’re a person, and your message will send.';
+/** The check's token, waiting for it if the visitor was quicker than the check (or it wants a tick). */
+async function checked(): Promise<string> {
+  await startCheck();
+  return token || new Promise<string>((ok, fail) => { tokenWait = { ok, fail }; });
+}
+form.addEventListener('focusin', () => { startCheck().catch(() => { /* tried again on sending */ }); });
+
+/** Where to write instead, when the form can't send. */
+const elsewhere = () => (links ? ` You can also write to me: ${links}.` : '');
+const sendBtn = $<HTMLButtonElement>('#fSend');
+form.addEventListener('submit', async e => {
   e.preventDefault();
-  const r = request();
-  if ('missing' in r) { formMsg.textContent = r.missing; return; }
-  formMsg.textContent = 'Your e-mail app should open with your message filled in: check it over and press send.';
-  location.href = `mailto:${site.email}?subject=${encodeURIComponent(r.subject)}&body=${encodeURIComponent(r.body)}`;
+  if (sendBtn.disabled) return;
+  const data = Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, String(v)]));
+  // The same checks the Worker makes, so most mistakes are caught before anything is sent.
+  const r = parse({ ...data, want: wantEl.value });
+  if ('error' in r) { formMsg.textContent = r.error; return; }
+  sendBtn.disabled = true;
+  formMsg.textContent = !token && needsTick ? TICK : 'Sending…';
+  try {
+    const res = await fetch('/api/request', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...data, want: wantEl.value, token: await checked() }),
+    });
+    const out = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
+    if (res.ok && out.ok) {
+      form.reset();
+      renderForm();
+      formMsg.textContent = 'Sent! Thanks: I’ll get back to you by e-mail.';
+    } else {
+      formMsg.innerHTML = esc(out.error ?? 'Your message couldn’t be sent just now.') + (res.status >= 500 || !out.error ? elsewhere() : '');
+    }
+  } catch (err) {
+    formMsg.innerHTML = esc(err instanceof Error && /spam/.test(err.message) ? err.message : 'Your message couldn’t be sent just now.') + elsewhere();
+  } finally {
+    // A token is good for one request.
+    token = '';
+    if (widget) window.turnstile?.reset(widget);
+    sendBtn.disabled = false;
+  }
 });
-$('#fCopy').addEventListener('click', async () => {
-  const r = request();
-  if ('missing' in r) { formMsg.textContent = r.missing; return; }
-  try { await navigator.clipboard.writeText(r.body); formMsg.textContent = 'Copied: paste it into a message to me.'; }
-  catch { formMsg.textContent = 'Couldn’t copy it here; please write to me directly.'; }
-});
-$<HTMLElement>('#fSend').hidden = !site.email;
-$<HTMLElement>('#sFormHint').innerHTML = site.email
-  ? `Nothing is sent from this page: it opens your own e-mail app. No e-mail app on this device? Copy your message and send it to ${links || esc(site.email)}.`
-  : `Nothing is sent from this page. Copy your message and send it to me${links ? ` here: ${links}` : ' (contact details are coming soon)'}.`;
+$<HTMLElement>('#sFormHint').textContent = 'Your message comes straight to me, and I’ll reply to the e-mail address you give.';
 // The Marketplace profile, as another way to reach me.
 const market = $<HTMLElement>('#sMarket');
-if (/^https?:/.test(site.facebook)) market.innerHTML = `Or message me through <a href="${esc(site.facebook)}" rel="noopener">my Facebook Marketplace profile</a>.`;
+if (/^https?:/.test(site.facebook)) market.innerHTML = `All rentals / purchases are arranged via email or through <a href="${esc(site.facebook)}" rel="noopener">my Facebook Marketplace profile</a>.`;
 else market.remove();
 
 const show = entryOf.get(new URLSearchParams(location.search).get('show') ?? '');

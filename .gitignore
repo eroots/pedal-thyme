@@ -5,3 +5,5 @@ coverage/
 *.log
 .claude/
 *.local
+.dev.vars*
+.wrangler/

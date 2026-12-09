@@ -24,6 +24,7 @@ const lines = v => (Array.isArray(v) ? v : String(v ?? '').split(/\r?\n/)).map(t
 const money = v => (typeof v === 'number' && isFinite(v) && v > 0 ? v : null);
 const statusOf = v => (/sold/i.test(text(v)) ? 'sold' : /loan|rent/i.test(text(v)) ? 'loan' : /board/i.test(text(v)) ? 'pedalboard' : 'available');
 /** The site's own settings (site/site.json in the library folder), with their defaults. */
+const TEST_SITE_KEY = '1x00000000000000000000AA';
 const SITE = { title: 'Pedal Library', show_prices: true, weekly_percent: 5, cap_percent: 50, minimum_weeks: 1, email: '', instagram: '', facebook: '' };
 function siteOf(library, warn) {
   const file = join(library, 'site', 'site.json');
@@ -104,13 +105,17 @@ async function scan(library, warn) {
 }
 
 export function library() {
-  let dir = '', pedals = [], site = { ...SITE }, building = false;
+  let dir = '', pedals = [], site = { ...SITE }, building = false, turnstile = '';
   const warn = m => console.warn(`[library] ${m}`);
   return {
     name: 'site-library',
     configResolved(config) {
       building = config.command === 'build';
-      const set = loadEnv(config.mode, ROOT, 'PEDAL_').PEDAL_LIBRARY;
+      const env = loadEnv(config.mode, ROOT, 'PEDAL_'), set = env.PEDAL_LIBRARY;
+      // The contact form's spam check (Cloudflare Turnstile): its site key, which is public. Without
+      // one, Cloudflare's test key, which passes everyone and works only with its test secret.
+      turnstile = env.PEDAL_TURNSTILE_SITE_KEY || TEST_SITE_KEY;
+      if (building && turnstile === TEST_SITE_KEY) warn('no PEDAL_TURNSTILE_SITE_KEY in .env.local: the contact form uses the Turnstile test key');
       dir = set ? resolve(ROOT, set) : join(HERE, 'sample-library');
       if (set && !existsSync(dir)) throw new Error(`PEDAL_LIBRARY (${dir}) doesn't exist`);
       console.log(`[library] ${dir}`);
@@ -118,7 +123,7 @@ export function library() {
     async buildStart() { pedals = await scan(dir, warn); site = siteOf(dir, warn); },
     resolveId: id => (id === ID ? RESOLVED : null),
     // Without prices on the site, they aren't in its files either.
-    load: id => (id === RESOLVED ? `export default ${JSON.stringify(site.show_prices ? pedals : pedals.map(p => ({ ...p, price: null, weekly: null })))};\nexport const site = ${JSON.stringify(site)};` : null),
+    load: id => (id === RESOLVED ? `export default ${JSON.stringify(site.show_prices ? pedals : pedals.map(p => ({ ...p, price: null, weekly: null })))};\nexport const site = ${JSON.stringify({ ...site, turnstile })};` : null),
     generateBundle() {
       if (!building) return;
       for (const p of pedals) for (const photo of p.photos) for (const { src } of Object.values(photo)) {

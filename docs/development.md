@@ -189,14 +189,26 @@ Release workflow makes: a build on another computer can differ (line endings, fo
 explains the pedal library, lists the pedals (picture, price, status, part substitutions), lets visitors
 turn their knobs and compare or stack their response, and has a request form. It has no editor, sound,
 files or storage, and never draws a schematic (the schematics are in the page's script, so they can still
-be extracted). Nothing a visitor types is sent anywhere: the form opens their own e-mail app.
+be extracted). The request form is the one thing sent anywhere: to the site's Worker, which e-mails it on.
 
 - `npm run site:dev` serves it on port 5174; `npm run site:build` writes ordinary static files to `dist-site/`.
 - `npm run site:deploy` builds it and uploads `dist-site/` to Cloudflare with `wrangler deploy`: the
-  Worker `rooted-audio-library` (`wrangler.jsonc`), which only serves those files. Its custom domain
+  Worker `rooted-audio-library` (`wrangler.jsonc`), which serves those files. Its custom domain
   is set in the Cloudflare dashboard and a deploy leaves it alone. The first run opens a browser to
   sign in to Cloudflare. Build here, not on the host: the library folder isn't in the repo, so a build
   on the host would show the samples.
+- The Worker's own code (`worker/index.ts`) runs only for `/api/`: the request form posts to
+  `/api/request`, and it e-mails the request through Cloudflare Email Routing (the `send_email` binding)
+  from `CONTACT_FROM` to `CONTACT_TO`, with Reply-To set to the visitor. `worker/mail.ts` checks the
+  request and writes the e-mail (the page runs the same checks first). Spam is stopped by a hidden field
+  only bots fill in and by Cloudflare Turnstile, loaded once a visitor starts on the form: its site key is
+  `PEDAL_TURNSTILE_SITE_KEY` in `.env.local` (Cloudflare's test key without it), its secret the Worker's
+  `TURNSTILE_SECRET`. `CONTACT_TO` and `TURNSTILE_SECRET` are secrets (`wrangler secret put …`), not in
+  the repo. Email Routing must be on for the domain, with `CONTACT_TO` verified there.
+- The form needs the Worker: under `site:dev` it can't send. To try it, `site:build` and then
+  `wrangler dev` (port 8787), which uses `.dev.vars` (not committed: `CONTACT_TO` and Turnstile's test
+  secret `1x0000000000000000000000000000000AA`) and writes each e-mail to a file under `.wrangler/`
+  instead of sending it.
 - Its content is a library folder outside the repo, named by `PEDAL_LIBRARY` in `.env.local` (not
   committed); without it the samples in `site/sample-library/` are used. The folder has one folder per
   physical pedal under `pedals/`: `pedal.json`, a `.pfl.json` saved from the Builder, and `photos/`
@@ -225,7 +237,8 @@ be extracted). Nothing a visitor types is sent anywhere: the form opens their ow
 - Its look (warm paper, teal; evening colours in dark mode) overrides the app's palette in `viewer.css`.
   The two fonts, Barlow for headings and Literata for text (both SIL OFL), come from `@fontsource` and are built into
   the site's own files. The page's security policy (`vite.site.config.ts`) allows only its own files,
-  plus Cloudflare Web Analytics, which the host adds to count visits (no cookies).
+  plus Cloudflare Web Analytics, which the host adds to count visits (no cookies), and Turnstile's
+  script and frame for the form.
 - `site/ideas.html` (dev server only, `/ideas.html`) holds layout mock-ups: D3, row cards with a bigger
   curve, is kept there as an alternative layout.
 - `site/viewer.ts` has its own small UI and reuses `board.ts`, `sim.ts`, `frontpanel.ts` and `plot.ts`;

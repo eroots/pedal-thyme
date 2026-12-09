@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="A small guitar pedal library in Ottawa: borrow a hand-built pedal for a few weeks, then keep it or bring it back.">
 <title>Pedal Library</title>
+<link rel="icon" type="image/svg+xml" href="../src/ui/logo/icon.svg">
 </head>
 <body class="site">
 <header class="s-bar">
@@ -47,21 +48,32 @@
 
     <p class="s-intro" id="sMarket"></p>
     <form class="s-form" id="sForm" novalidate>
-      <label>Your name <input type="text" name="name" autocomplete="name" required></label>
-      <label>Best way to reach you <input type="text" name="contact" placeholder="E-mail or phone" required></label>
+      <label>Your name <input type="text" name="name" autocomplete="name" maxlength="100" required></label>
+      <label>Your e-mail <input type="email" name="email" autocomplete="email" maxlength="200" required></label>
       <label>What's it about? <select name="want" id="fWant">
         <option value="try">Try a pedal</option><option value="mod">Mods or repairs</option><option value="other">Anything else</option>
       </select></label>
-      <label>Your message <textarea name="note" rows="5" required></textarea></label>
+      <label>Your message <textarea name="note" rows="5" maxlength="5000" required></textarea></label>
+      <!-- Left empty by people (it is hidden); a bot that fills in every field gives itself away. -->
+      <label class="s-trap" aria-hidden="true">Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+      <div id="sCheck"></div>
       <p class="s-form-msg" id="sFormMsg" role="status"></p>
-      <div class="s-actions"><button type="submit" class="s-btn primary" id="fSend">Open in my e-mail app</button><button type="button" class="s-btn" id="fCopy">Copy my message</button></div>
+      <div class="s-actions"><button type="submit" class="s-btn primary" id="fSend">Send</button></div>
       <p class="hint" id="sFormHint"></p>
     </form>
+  </section>
+
+  <section class="s-section s-about">
+    <div id="why">
+      <h2>Why I do this</h2>
+      <p>I tried dozens of pedals before I found the ones I love. I build these so that I (and hopefully you) can find the good sounds without having to sell a kidney to try a pedal based on a demo video.</p>
+      <p> Even if you try one of mine and decide to return it and buy the real thing, I'll be happy to have helped you get there.</p>
+    </div>
   </section>
 </main>
 
 <footer class="s-footer">
-  <p><b>Rooted Audio</b> · Ottawa, Ontario</p>
+  <p><b>Rooted Audio Effects</b> · Ottawa, Ontario</p>
   <p>Pick-up and return by arrangement in Ottawa. <span id="sLinks"></span></p>
 </footer>
 

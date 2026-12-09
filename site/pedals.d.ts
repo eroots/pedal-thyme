@@ -34,6 +34,8 @@ declare module 'virtual:pedals' {
     weekly_percent: number; cap_percent: number; minimum_weeks: number;
     /** Where requests go; empty until they exist. */
     email: string; instagram: string; facebook: string;
+    /** The contact form's Turnstile site key (PEDAL_TURNSTILE_SITE_KEY in .env.local), or Cloudflare's test key. */
+    turnstile: string;
   }
   const pedals: LibraryPedal[];
   export default pedals;

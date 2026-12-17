@@ -3,12 +3,13 @@
 //
 // The folder is PEDAL_LIBRARY (set it in .env.local); without it the samples in site/sample-library
 // are used. Plain JavaScript, so the build doesn't need Node's type definitions.
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { loadEnv } from 'vite';
 import { CARD, frameOf } from './photo-frame.mjs';
+import { shelfOrder } from './shelf.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -99,7 +100,7 @@ async function scan(library, warn) {
       category: text(info.category), tags: lines(info.tags), summary: text(info.summary), description: text(info.description),
       substitutions: lines(info.substitutions), price: money(info.price), weekly: money(info.weekly_fee),
       status: statusOf(info.status), power: text(info.power), photos, project,
-      cardWith: slugOf(text(info.card_with)), cardLead: info.card_lead === true,
+      featured: info.featured === true, cardWith: slugOf(text(info.card_with)), cardLead: info.card_lead === true,
     });
   }
   return shareCards(pedals, warn);
@@ -131,11 +132,82 @@ function shareCards(pedals, warn) {
     const tied = builds.filter(b => rank(b) === best), lead = tied.find(b => b.cardLead) ?? tied[0];
     const order = [lead, ...builds.filter(b => b !== lead).sort((a, b) => rank(a) - rank(b))];
     return {
-      ...plain(card), status: RANK[best], builds: builds.length, aka: others.map(b => b.slug),
+      ...plain(card), status: RANK[best], builds: builds.length, aka: others.map(b => b.slug), featured: builds.some(b => b.featured),
       photos: order.flatMap(b => b.photos.map(ph => ({ ...ph, status: b.status }))),
     };
   });
 }
+
+/**
+ * The picture a shared link shows (share.jpg, 1200 x 630): the first three pedals on the shelf that have
+ * photos (site/shelf.ts: the Featured ones first), as long as they are Featured or available.
+ */
+const SHARE = { width: 1200, height: 630, count: 3 };
+const SHARE_BACKGROUND = '#1f2d28';
+async function shareImage(pedals, warn) {
+  const picks = shelfOrder(pedals, p => p).filter(p => p.photos.length && (p.featured || p.status === 'available')).slice(0, SHARE.count);
+  if (!picks.length) { warn('no pedal photos for share.jpg'); return null; }
+  const w = Math.floor(SHARE.width / picks.length);
+  const tiles = await Promise.all(picks.map(p => sharp(join(CACHE, p.photos[0].thumb.src.slice('photos/'.length)))
+    .resize({ width: w, height: SHARE.height, fit: 'cover' }).toBuffer()));
+  return sharp({ create: { width: SHARE.width, height: SHARE.height, channels: 3, background: SHARE_BACKGROUND } })
+    .composite(tiles.map((input, i) => ({ input, left: i * w, top: 0 })))
+    .jpeg({ quality: 82 }).toBuffer();
+}
+/** One pedal's link picture: its card photo, whole, in the middle of the 1200 x 630 frame. */
+async function pedalShareImage(p) {
+  const photo = await sharp(join(CACHE, p.photos[0].thumb.src.slice('photos/'.length))).resize({ height: SHARE.height }).toBuffer();
+  return sharp({ create: { width: SHARE.width, height: SHARE.height, channels: 3, background: SHARE_BACKGROUND } })
+    .composite([{ input: photo, gravity: 'centre' }]).jpeg({ quality: 82 }).toBuffer();
+}
+
+/* ---------- A page per pedal, and what search engines read ---------- */
+export const SITE_URL = 'https://rootedaudioeffects.com';
+export const pedalPath = slug => `/pedals/${slug}/`;
+const escAttr = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const ABOUT = {
+  available: 'Available to borrow in Ottawa.',
+  loan: 'Out on loan right now: ask about it for when it is back.',
+  pedalboard: 'On my own pedalboard: ask to try it, or to have one built.',
+  sold: 'Out of stock: get in touch and I can build another.',
+};
+const sentenceCut = (s, max) => (s.length <= max ? s : `${s.slice(0, max).replace(/\s+\S*$/, '')}…`);
+/** The search-result and link-preview text of one pedal's page. */
+export function pedalMeta(p) {
+  const title = p.alias || p.name, based = p.alias && p.name ? ` (based on the ${p.name})` : '';
+  const lead = p.summary || sentenceCut(p.description, 150) || [p.type, based.trim()].filter(Boolean).join(' ');
+  return {
+    title: `${title}${based} - Rooted Audio Pedal Library, Ottawa`,
+    description: sentenceCut(`${lead.replace(/\s+/g, ' ').trim()}${/[.!?…]$/.test(lead.trim()) ? '' : '.'} ${ABOUT[p.status]}`, 240),
+    alt: `The ${title} pedal`,
+  };
+}
+/** The main page's HTML with one pedal's title, description, preview picture and address. */
+export function pedalPage(html, p) {
+  const m = pedalMeta(p), url = `${SITE_URL}${pedalPath(p.slug)}`;
+  const image = p.photos.length ? `${SITE_URL}/photos/${p.slug}/share.jpg` : null;
+  const set = (re, value) => { html = html.replace(re, (_, a, b) => `${a}${escAttr(value)}${b}`); };
+  set(/(<title>)[^<]*(<\/title>)/, m.title);
+  set(/(<meta name="description" content=")[^"]*(")/, m.description);
+  set(/(<meta property="og:title" content=")[^"]*(")/, m.title);
+  set(/(<meta property="og:description" content=")[^"]*(")/, m.description);
+  set(/(<meta property="og:url" content=")[^"]*(")/, url);
+  set(/(<link rel="canonical" href=")[^"]*(")/, url);
+  if (image) {
+    set(/(<meta property="og:image" content=")[^"]*(")/, image);
+    set(/(<meta property="og:image:alt" content=")[^"]*(")/, m.alt);
+  }
+  return html;
+}
+/** sitemap.xml: the main page and every pedal's. */
+export const sitemap = pedals => `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${[`${SITE_URL}/`, ...pedals.map(p => `${SITE_URL}${pedalPath(p.slug)}`)].map(u => `  <url><loc>${escAttr(u)}</loc></url>`).join('\n')}
+</urlset>
+`;
+export const robots = () => `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`;
+/** The page's own data: pictures by their address from the site's root, so they load on a pedal's page too. */
+const rooted = p => ({ ...p, photos: p.photos.map(ph => ({ ...ph, thumb: { ...ph.thumb, src: `/${ph.thumb.src}` }, full: { ...ph.full, src: `/${ph.full.src}` } })) });
 
 export function library() {
   let dir = '', pedals = [], site = { ...SITE }, building = false, turnstile = '';
@@ -156,11 +228,28 @@ export function library() {
     async buildStart() { pedals = await scan(dir, warn); site = siteOf(dir, warn); },
     resolveId: id => (id === ID ? RESOLVED : null),
     // Without prices on the site, they aren't in its files either.
-    load: id => (id === RESOLVED ? `export default ${JSON.stringify(site.show_prices ? pedals : pedals.map(p => ({ ...p, price: null, weekly: null })))};\nexport const site = ${JSON.stringify({ ...site, turnstile })};` : null),
-    generateBundle() {
+    load: id => (id === RESOLVED ? `export default ${JSON.stringify((site.show_prices ? pedals : pedals.map(p => ({ ...p, price: null, weekly: null }))).map(rooted))};\nexport const site = ${JSON.stringify({ ...site, turnstile })};` : null),
+    async generateBundle() {
       if (!building) return;
+      const share = await shareImage(pedals, warn);
+      if (share) this.emitFile({ type: 'asset', fileName: 'share.jpg', source: share });
+      for (const p of pedals) {
+        if (p.photos.length) this.emitFile({ type: 'asset', fileName: `photos/${p.slug}/share.jpg`, source: await pedalShareImage(p) });
+      }
+      this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemap(pedals) });
+      this.emitFile({ type: 'asset', fileName: 'robots.txt', source: robots() });
       for (const p of pedals) for (const photo of p.photos) for (const { src } of [photo.thumb, photo.full]) {
         this.emitFile({ type: 'asset', fileName: src, source: readFileSync(join(CACHE, src.slice('photos/'.length))) });
+      }
+    },
+    // After the main page is written: a copy of it per pedal, with that pedal's title, text and picture.
+    writeBundle(options) {
+      if (!building) return;
+      const out = options.dir, html = readFileSync(join(out, 'index.html'), 'utf8');
+      for (const p of pedals) {
+        const dir = join(out, 'pedals', p.slug);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, 'index.html'), pedalPage(html, p));
       }
     },
     configureServer(server) {

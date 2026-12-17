@@ -26,6 +26,7 @@ import { freqGrid } from '../src/playground/analysis';
 import { extract, type Extraction } from '../src/schematic/extract';
 import type { Schematic } from '../src/schematic/types';
 import { KIND, hasCurve, shape, spark } from './kinds';
+import { shelfOrder } from './shelf';
 import { PLOT_MARGIN, cssVar, drawPlot, magRange, type PlotSeries } from '../src/ui/plot';
 
 const $ = <T extends HTMLElement = HTMLInputElement>(sel: string): T => document.querySelector(sel) as T;
@@ -74,7 +75,6 @@ function pedalOf(info: LibraryPedal): Pedal | null {
   }
 }
 const STATUS = { available: 'Available', loan: 'Out on loan', pedalboard: 'On my pedalboard', sold: 'Out of stock' } as const;
-const STATUS_ORDER = ['available', 'loan', 'pedalboard', 'sold'];
 /** It can be borrowed or bought as it is (now, or once it's back). */
 const forLoan = (info: LibraryPedal) => info.status === 'available' || info.status === 'loan';
 /**
@@ -91,13 +91,8 @@ const unsorted: Entry[] = libraryPedals.map(info => {
     curve: pedal && !pedal.broken ? shape(simulate(pedal.noon, [], CARD_FREQS, null).out.mag) : null,
   };
 });
-/** The kinds of effect in the library: those with curves first, and the fullest first among them. */
-const ofKind = (kind: string) => unsorted.filter(e => e.info.type === kind).length;
-const kinds = [...new Set(unsorted.map(e => e.info.type))]
-  .sort((a, b) => Number(hasCurve(b)) - Number(hasCurve(a)) || ofKind(b) - ofKind(a) || a.localeCompare(b));
-/** One shelf, a kind at a time; within a kind, what can be had now comes first. */
-const entries = unsorted.sort((a, b) => kinds.indexOf(a.info.type) - kinds.indexOf(b.info.type) ||
-  STATUS_ORDER.indexOf(a.info.status) - STATUS_ORDER.indexOf(b.info.status) || titleOf(a.info).localeCompare(titleOf(b.info)));
+/** One shelf: the Featured pedals first, then a kind at a time; within each, what can be had now comes first. */
+const entries = shelfOrder(unsorted, e => e.info);
 // A card's other builds' folder names find it too (old links to them).
 const entryOf = new Map(entries.flatMap(e => [e.info.slug, ...e.info.aka].map(slug => [slug, e] as const)));
 const bySlug = new Map(entries.flatMap(e => (e.pedal ? [[e.info.slug, e.pedal] as const] : [])));
@@ -111,7 +106,7 @@ const weeklyOf = (info: LibraryPedal): number | null => (info.price === null ? n
 const capWeeks = (price: number, weekly: number) => Math.ceil(price * site.cap_percent / 100 / weekly);
 
 /* ---------- The page's fixed parts ---------- */
-document.title = site.title;
+// The tab's title is the page's own (index.html): what search engines and shared links show too.
 $<HTMLElement>('#sLogo').innerHTML = logo;
 const fill: Record<string, string> = {
   weekly: `${site.weekly_percent}%`,
@@ -315,8 +310,21 @@ function drawDetail(): void {
   const mag = simulate(pedal.noon, [], FREQS, null).out.mag, [y0, y1] = magRange([mag]);
   drawPlot(canvas, { freqs: FREQS, fr: RANGE, y0, y1, step: (y1 - y0) > 48 ? 12 : 6, unit: '', series: [{ vals: mag, color: cssVar('--accent'), width: 2.2 }] });
 }
+/** The address of a pedal's own page (made at build time), shown while its details are open, so a copied
+ *  link has its own title and picture. Back to the main page's when they close. */
+const PEDAL_PATH = /^\/pedals\/([^/]+)\/?$/;
+/** The main page's title (index.html's): a pedal's page starts with its own. */
+const pageTitle = 'Rooted Audio Pedal Library - borrow pedals hand-built in Ottawa';
+function setPath(path: string, title: string): void {
+  document.title = title;
+  const q = new URLSearchParams(location.search);
+  q.delete('show');   // the path says which pedal now
+  const search = q.toString().replace(/%2C/g, ',');
+  try { history.replaceState(null, '', path + (search ? `?${search}` : '') + location.hash); } catch { /* e.g. opened as a file */ }
+}
 function showDetails(entry: Entry): void {
   shown = entry;
+  setPath(`/pedals/${entry.info.slug}/`, `${titleOf(entry.info)} - Rooted Audio Pedal Library`);
   photoAt = 0;
   renderDetails();
   dlg.showModal();
@@ -332,7 +340,7 @@ dlg.addEventListener('click', e => {
   else if (el.closest('[data-toggle]') && shown?.pedal) toggle(shown.pedal);
   else if (el.closest('[data-ask]') && shown) { const { info } = shown; dlg.close(); ask('try', info); }
 });
-dlg.addEventListener('close', () => { shown = null; });
+dlg.addEventListener('close', () => { shown = null; setPath('/', pageTitle); });
 
 /* ---------- The strip: the pedals in signal order ---------- */
 const strip = $<HTMLElement>('#vStrip'), tabs = $<HTMLElement>('#vTabs');
@@ -501,6 +509,7 @@ function renderForm(): void {
   formMsg.textContent = '';
 }
 wantEl.addEventListener('change', renderForm);
+$('#sAskMod').addEventListener('click', () => ask('mod'));
 /** Take the visitor to the form, set up for what they asked about: a pedal starts their message for them. */
 function ask(want: Want, about?: LibraryPedal): void {
   wantEl.value = want;
@@ -586,7 +595,8 @@ const market = $<HTMLElement>('#sMarket');
 if (/^https?:/.test(site.facebook)) market.innerHTML = `All rentals / purchases are arranged via email or through <a href="${esc(site.facebook)}" rel="noopener">my Facebook Marketplace profile</a>.`;
 else market.remove();
 
-const show = entryOf.get(new URLSearchParams(location.search).get('show') ?? '');
+// A pedal's own page (or an older ?show= link) opens with its details.
+const show = entryOf.get(location.pathname.match(PEDAL_PATH)?.[1] ?? new URLSearchParams(location.search).get('show') ?? '');
 readUrl();
 renderMode();
 renderForm();

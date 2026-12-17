@@ -25,6 +25,8 @@ declare module 'virtual:pedals' {
     photos: { thumb: Picture; full: Picture; status?: LibraryPedal['status'] }[];
     /** How many builds of it share this card (1: just this one), and the other builds' folder names. */
     builds: number; aka: string[];
+    /** Ticked in the inventory app: first on the shelf, and in the picture a shared link shows. */
+    featured: boolean;
     /** Its saved schematic without the extras, or null if it has none (then it has no curves). */
     project: unknown;
   }

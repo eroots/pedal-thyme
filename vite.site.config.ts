@@ -26,8 +26,8 @@ const csp = (): Plugin => ({
 
 export default defineConfig({
   root: 'site',
-  // Relative, so the page works from any folder of a site.
-  base: './',
+  // From the site's root: each pedal has a copy of the page at /pedals/<name>/, and it loads the same files.
+  base: '/',
   plugins: [library(), csp()],
   build: { outDir: '../dist-site', emptyOutDir: true },
   server: { port: 5174, strictPort: true, fs: { allow: ['..'] } },

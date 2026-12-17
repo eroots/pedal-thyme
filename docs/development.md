@@ -214,6 +214,10 @@ be extracted). The request form is the one thing sent anywhere: to the site's Wo
   physical pedal under `pedals/`: `pedal.json`, a `.pfl.json` saved from the Builder, and `photos/`
   (`main.*` first). The folder name is the pedal's id in links. `site/site.json` holds the site's
   settings: its title, the weekly fee and cap as shares of the price, and where requests go.
+- What a shared link or a search result shows is the page's own title, description and Open Graph tags
+  (`site/index.html`, with the site's address), and `share.jpg`: three pedal photos side by side, made at
+  build time (`shareImage` in `site/library-plugin.mjs`): the first three on the shelf, whose order
+  (`site/shelf.ts`) puts the pedals marked `featured` (the inventory app's Featured tick) first.
 - `show_prices: false` in `site.json` gives the site without prices or fees (they are left out of its
   files too): it explains what each status means instead. `?prices=off` shows that on a site with prices.
 - Card photos are cropped around the pedal (`site/photo-frame.mjs`) so each sits in the same place at the

@@ -11,7 +11,7 @@ export const KIND: Record<string, string> = {
   Compressor: 'Evens out your playing: more sustain, a tighter attack.',
   Modulation: 'Movement: wobble, shimmer and pulse.',
   Tremolo: 'wooWOOwooWOOwooWOO.',
-  Delay: 'Echoes of what you just played.',
+  Delay: 'Delay elay elay elay.',
   Reverb: 'The sound of a room around your guitar.',
 };
 /**

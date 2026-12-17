@@ -98,7 +98,8 @@ const kinds = [...new Set(unsorted.map(e => e.info.type))]
 /** One shelf, a kind at a time; within a kind, what can be had now comes first. */
 const entries = unsorted.sort((a, b) => kinds.indexOf(a.info.type) - kinds.indexOf(b.info.type) ||
   STATUS_ORDER.indexOf(a.info.status) - STATUS_ORDER.indexOf(b.info.status) || titleOf(a.info).localeCompare(titleOf(b.info)));
-const entryOf = new Map(entries.map(e => [e.info.slug, e]));
+// A card's other builds' folder names find it too (old links to them).
+const entryOf = new Map(entries.flatMap(e => [e.info.slug, ...e.info.aka].map(slug => [slug, e] as const)));
 const bySlug = new Map(entries.flatMap(e => (e.pedal ? [[e.info.slug, e.pedal] as const] : [])));
 
 /* ---------- Prices and fees ---------- */
@@ -252,11 +253,15 @@ function facts(info: LibraryPedal): string {
  * scrolls sideways and snaps to each picture, so swiping needs no code; the arrows scroll it.
  */
 let photoAt = 0;
+/** On a card several builds share: what each photo's build is up to, said on the photo. */
+const BUILD_STATUS = { available: 'Available', loan: 'Out on loan', pedalboard: 'On my pedalboard', sold: 'Sold' } as const;
+const buildLabel = (info: LibraryPedal, status?: LibraryPedal['status']) =>
+  info.builds > 1 && status && status !== 'available' ? `<span class="v-status ${status}">${BUILD_STATUS[status]}</span>` : '';
 function gallery(info: LibraryPedal): string {
   const n = info.photos.length, name = esc(titleOf(info));
   if (!n) return '';
   return `<div class="v-gallery"><div class="v-photos"${n > 1 ? ' tabindex="0" aria-label="Photos: swipe or use the arrows"' : ''}>${info.photos.map((p, i) =>
-    `<div class="v-slide"><img src="${esc(p.full.src)}" width="${p.full.width}" height="${p.full.height}" alt="${name}${n > 1 ? `, photo ${i + 1} of ${n}` : ''}"${i ? ' loading="lazy"' : ''}></div>`).join('')}</div>` +
+    `<div class="v-slide"><span class="v-shot"><img src="${esc(p.full.src)}" width="${p.full.width}" height="${p.full.height}" alt="${name}${n > 1 ? `, photo ${i + 1} of ${n}` : ''}${p.status && p.status !== 'available' ? `, ${BUILD_STATUS[p.status].toLowerCase()}` : ''}"${i ? ' loading="lazy"' : ''}>${buildLabel(info, p.status)}</span></div>`).join('')}</div>` +
     (n > 1 ? `<button class="v-arrow prev" data-step="-1" aria-label="Previous photo">‹</button><button class="v-arrow next" data-step="1" aria-label="Next photo">›</button><span class="v-count" aria-hidden="true"></span>` : '') + '</div>';
 }
 const photoStrip = () => document.querySelector<HTMLElement>('#vDetailBody .v-photos');
@@ -291,6 +296,7 @@ function renderDetails(): void {
     (from ? `<p class="v-based">Based on the ${esc(from)}</p>` : '') +
     `<div class="v-tags">${tags(info)}</div>` +
     gallery(info) +
+    (info.builds > 1 ? `<p class="hint v-builds">I\u2019ve built ${info.builds} of these: flip through the photos to see each one.</p>` : '') +
     (info.summary ? `<p class="v-lead">${esc(info.summary)}</p>` : '') +
     (info.description ? paragraphs(info.description) : '') +
     (info.status === 'pedalboard' ? '<p class="v-note">This one lives on my own pedalboard. You can borrow it for a short while, but if you want one to keep I\u2019d rather build you one than give mine up.</p>'

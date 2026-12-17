@@ -224,6 +224,12 @@ be extracted). The request form is the one thing sent anywhere: to the site's Wo
   to the dollar), `status` (available / on loan / sold / on my pedalboard) and `power`. `build`, `serial` and `id` are the
   inventory's and are not published; `"published": false` leaves a pedal out. The inventory app writes
   these files (its Publish to Website), with its schematic as `schematic.pfl.json`, which wins over others.
+- Another build of the same pedal can share its card: `card_with` in its `pedal.json` names the card's
+  folder (the inventory app's "Same card as"). The card keeps its own pedal's text, price and curve, says
+  the best status among its builds (available, on loan, pedalboard, sold) and leads with the photo of a
+  build that has it; among several, the one with `card_lead`, else the card's own. Every photo then
+  carries its build's status, shown on it in the details (`shareCards` in `site/library-plugin.mjs`).
+  The joined builds' folder names still open the card in `?show=` links.
 - `site/library-plugin.mjs` reads the folder into `virtual:pedals`, keeping only each schematic's name and
   drawing, and resizes the pictures with `sharp` (cached in `node_modules/.cache/pedal-site`; the camera's
   own data is dropped). It is plain JavaScript so the build doesn't need Node's type definitions.

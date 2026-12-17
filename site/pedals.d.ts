@@ -20,8 +20,11 @@ declare module 'virtual:pedals' {
     status: 'available' | 'loan' | 'sold' | 'pedalboard';
     /** Power supply, as text ("9V DC, centre negative"). */
     power: string;
-    /** Main picture first; each at the card's size and the details' size. */
-    photos: { thumb: Picture; full: Picture }[];
+    /** Main picture first; each at the card's size and the details' size. On a card several builds
+     *  share, each says its own build's status (the card's `status` is the best of them). */
+    photos: { thumb: Picture; full: Picture; status?: LibraryPedal['status'] }[];
+    /** How many builds of it share this card (1: just this one), and the other builds' folder names. */
+    builds: number; aka: string[];
     /** Its saved schematic without the extras, or null if it has none (then it has no curves). */
     project: unknown;
   }

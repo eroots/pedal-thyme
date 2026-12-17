@@ -99,9 +99,42 @@ async function scan(library, warn) {
       category: text(info.category), tags: lines(info.tags), summary: text(info.summary), description: text(info.description),
       substitutions: lines(info.substitutions), price: money(info.price), weekly: money(info.weekly_fee),
       status: statusOf(info.status), power: text(info.power), photos, project,
+      cardWith: slugOf(text(info.card_with)), cardLead: info.card_lead === true,
     });
   }
-  return pedals;
+  return shareCards(pedals, warn);
+}
+
+/** Best first: what a card says when its builds differ. */
+const RANK = ['available', 'loan', 'pedalboard', 'sold'];
+const rank = p => RANK.indexOf(p.status);
+/**
+ * Builds of one pedal on one card (the inventory app's "Same card as": `card_with` names the card's
+ * folder). The card keeps its own pedal's text, price and curve; it says the best status among its
+ * builds, and leads with the photo of a build that has it (when several do: the one marked
+ * `card_lead`, else the card's own). Each photo carries its build's status, and the other builds'
+ * folder names still find the card in links.
+ */
+function shareCards(pedals, warn) {
+  const bySlug = new Map(pedals.map(p => [p.slug, p])), extras = new Map();
+  for (const p of pedals) {
+    if (!p.cardWith) continue;
+    const card = bySlug.get(p.cardWith);
+    if (!card || card === p || card.cardWith) { warn(`${p.slug}: no card "${p.cardWith}" to join; it has its own`); p.cardWith = ''; continue; }
+    extras.set(card.slug, [...(extras.get(card.slug) ?? []), p]);
+  }
+  const plain = ({ cardWith, cardLead, ...p }) => ({ ...p, builds: 1, aka: [] });
+  return pedals.filter(p => !p.cardWith).map(card => {
+    const others = extras.get(card.slug);
+    if (!others) return plain(card);
+    const builds = [card, ...others], best = Math.min(...builds.map(rank));
+    const tied = builds.filter(b => rank(b) === best), lead = tied.find(b => b.cardLead) ?? tied[0];
+    const order = [lead, ...builds.filter(b => b !== lead).sort((a, b) => rank(a) - rank(b))];
+    return {
+      ...plain(card), status: RANK[best], builds: builds.length, aka: others.map(b => b.slug),
+      photos: order.flatMap(b => b.photos.map(ph => ({ ...ph, status: b.status }))),
+    };
+  });
 }
 
 export function library() {
@@ -126,7 +159,7 @@ export function library() {
     load: id => (id === RESOLVED ? `export default ${JSON.stringify(site.show_prices ? pedals : pedals.map(p => ({ ...p, price: null, weekly: null })))};\nexport const site = ${JSON.stringify({ ...site, turnstile })};` : null),
     generateBundle() {
       if (!building) return;
-      for (const p of pedals) for (const photo of p.photos) for (const { src } of Object.values(photo)) {
+      for (const p of pedals) for (const photo of p.photos) for (const { src } of [photo.thumb, photo.full]) {
         this.emitFile({ type: 'asset', fileName: src, source: readFileSync(join(CACHE, src.slice('photos/'.length))) });
       }
     },
